@@ -1052,7 +1052,7 @@ export function validateRequestObject(document) {
     }
     validateProfileCapabilities(request.profile_capabilities);
   }
-  validateLintRequest(request);
+  validateLintRequest(request, request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
   return request;
 }
 
@@ -2001,7 +2001,7 @@ export function createKernel(options = {}) {
         };
       }
       if (operation === "lint") {
-        validateLintRequest(validatedRequest);
+        validateLintRequest(validatedRequest, validatedRequest.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
         if (!vendoredTs()) return { response: buildUnsupportedResponse(validatedRequest), internal: {state: "unsupported"} };
         const lintProfile = { readRoots: validatedRequest.lint_request.files.map(path => ({path,kind:"file",scope:path})) };
         const permittedRoot = trustedExecutionContext?.permittedProjectRoot;

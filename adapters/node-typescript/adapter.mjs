@@ -24437,6 +24437,7 @@ var compilerComponents = freeze({ "format": "lekalo/typescript-native-components
 
 // src/compiler.mjs
 import { posix } from "node:path";
+var checkerOwners = /* @__PURE__ */ new WeakMap();
 var logical = (name) => String(name).replaceAll("\\", "/").replace(/^[a-z]:\/(?=lekalo\/)/i, "/");
 var absolute = (name) => logical(name).startsWith("/") ? logical(name) : `/lekalo/project/${logical(name)}`;
 var hostSession = null;
@@ -24689,15 +24690,43 @@ function legacyChecker(project, logical2) {
       if (property === "isIntersection") return () => raw.isIntersectionType();
       if (property === "isStringLiteral") return () => raw.isStringLiteralType();
       if (property === "isNumberLiteral") return () => raw.isNumberLiteralType();
-      if (property === "getDocumentationComment") return (checker) => [{ text: raw.getDocumentationComment(unwrap(checker)) }];
+      if (property === "getDocumentationComment") return () => [{ text: raw.getDocumentationComment(project.checker) }];
       const result = Reflect.get(raw, property, raw);
       return typeof result === "function" ? (...args) => wrap(result.apply(raw, args.map(unwrap))) : wrap(result);
     } });
     proxies.set(value, proxy);
     originals.set(proxy, value);
+    if (value !== project.checker) checkerOwners.set(proxy, checker);
     return proxy;
   };
-  return wrap(project.checker);
+  const checker = wrap(project.checker);
+  return checker;
+}
+function workspaceProgram(projects) {
+  if (projects.length === 1) return projects[0].program;
+  const files = /* @__PURE__ */ new Map(), owners = /* @__PURE__ */ new WeakMap();
+  for (const { program, roots } of projects) {
+    for (const file4 of program.getSourceFiles()) {
+      if (!owners.has(file4)) owners.set(file4, program);
+      const previous = files.get(file4.fileName);
+      const direct = roots.has(file4.fileName);
+      if (!previous || direct && !previous.direct) files.set(file4.fileName, { file: file4, direct, program });
+    }
+  }
+  for (const { file: file4, program } of files.values()) owners.set(file4, program);
+  const owner = (node) => owners.get(node.getSourceFile());
+  const checker = new Proxy({}, { get(_, method) {
+    return (value, ...args) => {
+      const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
+      return delegate[method](value, ...args);
+    };
+  } });
+  return {
+    getSourceFiles: () => Array.from(files.values(), (row) => row.file),
+    getTypeChecker: () => checker,
+    getResolvedModuleFromModuleSpecifier: (node) => owner(node).getResolvedModuleFromModuleSpecifier(node),
+    getResolvedModule: (file4, name) => owners.get(file4).getResolvedModule(file4, name)
+  };
 }
 function parseJsonConfig(text2, ast) {
   if (typeof text2 !== "string" || text2.length > 4 * 1024 * 1024) throw new Error("invalid config size");
@@ -24854,15 +24883,15 @@ function order(v) {
 var hash = (v) => "sha256:" + createHash("sha256").update(canon(v)).digest("hex");
 var digest = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 var rules = ["ambiguity.implicit-target-defaults", "ambiguity.multiple-resolutions", "ambiguity.scattered-state-writes", "hidden.convention-only-path", "hidden.dispatch-without-binding", "hidden.observer-write", "hidden.path-without-trace-owner", "hidden.reflective-call", "hidden.string-reference", "hidden.undeclared-effect", "indirection.depth-exceeded"];
-function validateLintRequest(request) {
+function validateLintRequest(request, validPath) {
   const l = request.lint_request;
   if (request.operation === "lint" !== (l !== void 0)) throw new Error("lint-request-pairing");
   if (!l) return;
-  if (!["0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) || !request.target || ["dry_run", "plan_id", "native_request", "ir_path", "profile", "profile_digest", "profile_capabilities"].some((k) => request[k] !== void 0)) throw new Error("lint-request-version-members");
+  if (!["0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) || !request.target || ["dry_run", "plan_id", "native_request", "ir_path", "profile", "profile_digest", "profile_capabilities"].some((k) => request[k] !== void 0)) throw new Error("lint-request-version-members");
   if (!l || Object.keys(l).sort().join() !== "bindings,files,pins,scope" || !Array.isArray(l.scope) || !l.scope.length || l.scope.length > 1e4 || !Array.isArray(l.files) || l.files.length > 4096 || !Array.isArray(l.bindings) || l.bindings.length > 1e4) throw new Error("lint-request-shape");
   const token = (s) => typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:/#@\\-]{0,255}$/.test(s);
   const sha = (s) => typeof s === "string" && /^sha256:[a-f0-9]{64}$/.test(s);
-  if (l.scope.some((s, i) => !token(s) || i > 0 && l.scope[i - 1] >= s) || l.files.some((s, i) => !/^[a-z0-9._/-]{1,512}$/.test(s) || s.split("/").some((p) => !p || p === "." || p === "..") || i > 0 && l.files[i - 1] >= s)) throw new Error("lint-request-order-path");
+  if (l.scope.some((s, i) => !token(s) || i > 0 && l.scope[i - 1] >= s) || l.files.some((s, i) => !validPath(s) || i > 0 && l.files[i - 1] >= s)) throw new Error("lint-request-order-path");
   if (Object.keys(l.pins).sort().join() !== "capabilities,ir,model,observed,profile,revision") throw new Error("lint-request-pins");
   for (const [key, p] of Object.entries(l.pins)) {
     if (!p || !["known", "unknown", "withheld", "unsupported"].includes(p.state) || Object.keys(p).sort().join() !== (p.state === "known" ? "state,value" : "state") || p.state === "known" && !(key === "revision" ? token(p.value) : sha(p.value)) || ["model", "ir"].includes(key) && p.state !== "known") throw new Error("lint-request-pin");
@@ -25030,7 +25059,8 @@ function collectAiLintImpl(request, ts2, readView, artifactDigest, adapterVersio
   const boundedLocations = locationLimited ? locations.filter((location) => retained.has(location.id)) : locations;
   const limit = locationLimited ? ["document-location-limit"] : [];
   const supported = /* @__PURE__ */ new Set(["hidden.observer-write", "hidden.reflective-call", "hidden.string-reference", "ambiguity.scattered-state-writes"]);
-  return { schemaVersion: "lekalo/ai-lint-evidence/v0.6.4", identity: "dev.lekalo.ai-lint-evidence@0.6.4", target: request.target, scope: l.scope, producer: { id: "lekalo-target-node-typescript", version: adapterVersion, artifactDigest, tool: "node-static", compiler: known("typescript/" + ts2.version), framework: known("node-events/v1"), recipe: "ai-readability/1" }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ["static-files-only", "no-application-execution", "external-module-resolution-unsupported", ...limit], coverage: rules.flatMap((rule) => l.scope.map((scope) => ({ rule, target: request.target, scope, state: supported.has(rule) && files.size ? "partial" : "unsupported", eligible: unknown(), examined: known(calls.length), limitations: supported.has(rule) ? ["bounded-static-files", ...limit] : ["detector-unsupported"] }))) };
+  const version = request.protocol_version === "1.3.1" && sources.some((source) => /[A-Z]/.test(source.path)) ? "1.3.2" : "0.6.4";
+  return { schemaVersion: "lekalo/ai-lint-evidence/v" + version, identity: "dev.lekalo.ai-lint-evidence@" + version, target: request.target, scope: l.scope, producer: { id: "lekalo-target-node-typescript", version: adapterVersion, artifactDigest, tool: "node-static", compiler: known("typescript/" + ts2.version), framework: known("node-events/v1"), recipe: "ai-readability/1" }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ["static-files-only", "no-application-execution", "external-module-resolution-unsupported", ...limit], coverage: rules.flatMap((rule) => l.scope.map((scope) => ({ rule, target: request.target, scope, state: supported.has(rule) && files.size ? "partial" : "unsupported", eligible: unknown(), examined: known(calls.length), limitations: supported.has(rule) ? ["bounded-static-files", ...limit] : ["detector-unsupported"] }))) };
 }
 
 // src/native-symbols.mjs
@@ -25936,7 +25966,7 @@ function validateRequestObject(document) {
     }
     validateProfileCapabilities(request.profile_capabilities);
   }
-  validateLintRequest(request);
+  validateLintRequest(request, request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
   return request;
 }
 function validateProfileCapabilities(capabilities) {
@@ -26673,7 +26703,7 @@ function createKernel(options = {}) {
         };
       }
       if (operation === "lint") {
-        validateLintRequest(validatedRequest);
+        validateLintRequest(validatedRequest, validatedRequest.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
         if (!vendoredTs()) return { response: buildUnsupportedResponse(validatedRequest), internal: { state: "unsupported" } };
         const lintProfile = { readRoots: validatedRequest.lint_request.files.map((path) => ({ path, kind: "file", scope: path })) };
         const permittedRoot2 = trustedExecutionContext?.permittedProjectRoot;
@@ -27487,7 +27517,7 @@ __export(scanner_exports, {
 });
 import { createHash as createHash6 } from "node:crypto";
 import { lstatSync as lstatSync2, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix as posix2 } from "node:path";
 
 // ../node_modules/@lekalo/typescript-drizzle/src/drizzle-evidence.mjs
 import { createHash as createHash3 } from "node:crypto";
@@ -33274,9 +33304,16 @@ function discoverPackagesAndProjects(manifest, readBytes, ts2, diagnostics) {
     packages.push(pkg);
     packageByRoot.set(pkg.root, pkg);
   }
-  const configInputs = new Set([...manifest.configFiles, ...manifest.otherFiles].filter((file4) => file4.path.endsWith(".json")).map((file4) => file4.path));
-  for (const entry of manifest.configFiles) {
-    if (!CONFIG_NAMES.includes(entry.path.split("/").at(-1))) continue;
+  const configInputs = new Map([...manifest.configFiles, ...manifest.otherFiles].filter((file4) => file4.path.endsWith(".json")).map((file4) => [file4.path, file4]));
+  const pending = new Set(manifest.configFiles.filter((file4) => !file4.path.split("/").includes("node_modules") && CONFIG_NAMES.includes(posix2.basename(file4.path))).map((file4) => file4.path));
+  for (const configPath of pending) {
+    let addBases = function(parent, config) {
+      const bases = Array.isArray(config.extends) ? config.extends : [config.extends];
+      for (const base of [...bases].reverse()) {
+        if (typeof base === "string") pendingBases.push({ parent, base });
+      }
+    };
+    const entry = configInputs.get(configPath);
     const text2 = readBytes(entry.path).toString("utf8");
     const result = ts2.readConfigFile(entry.path, () => text2);
     if (result.error) {
@@ -33290,27 +33327,24 @@ function discoverPackagesAndProjects(manifest, readBytes, ts2, diagnostics) {
     }
     const directory = entry.path.split("/").slice(0, -1).join("/");
     const raw = result.config ?? {};
-    const references = Array.isArray(raw.references) ? raw.references.filter((reference) => isObject(reference) && typeof reference.path === "string").map((reference) => ({
-      path: reference.path,
-      resolved: resolveConfigReference(entry.path, reference.path)
-    })).filter((reference) => reference.resolved !== null) : [];
+    const references = Array.isArray(raw.references) ? raw.references.filter((reference) => isObject(reference) && typeof reference.path === "string").map((reference) => {
+      const path = resolveRelativeConfig(entry.path, reference.path);
+      const resolved = path && (configInputs.has(path) ? path : posix2.join(path, "tsconfig.json"));
+      if (configInputs.has(resolved)) pending.add(resolved);
+      return { path: reference.path, resolved };
+    }) : [];
     const extendsChain = [];
-    let currentExtends = typeof raw.extends === "string" ? raw.extends : null;
     const visited = /* @__PURE__ */ new Set([entry.path]);
-    let parent = entry.path;
-    while (currentExtends) {
-      let resolved = resolveConfigReference(parent, currentExtends);
-      if (resolved && !resolved.endsWith(".json")) resolved += ".json";
-      const inScope = configInputs.has(resolved);
-      extendsChain.push({ path: currentExtends, resolved, inScope });
-      if (!inScope || visited.has(resolved) || extendsChain.length > 8) {
-        diagnostics.push({ code: "config-extends", path: parent, severity: "error" });
-        break;
-      }
+    const pendingBases = [];
+    addBases(entry.path, raw);
+    while (pendingBases.length) {
+      const { parent, base } = pendingBases.pop();
+      const resolved = resolveExtendedConfig(parent, base, configInputs, readBytes, manifest.packageFiles);
+      extendsChain.push({ path: base, resolved, inScope: configInputs.has(resolved) });
+      if (!configInputs.has(resolved) || visited.has(resolved)) continue;
       visited.add(resolved);
       const next = ts2.readConfigFile(resolved, () => readBytes(resolved).toString("utf8"));
-      parent = resolved;
-      currentExtends = typeof next.config?.extends === "string" ? next.config.extends : null;
+      if (next.config) addBases(resolved, next.config);
     }
     projects.push({
       configPath: entry.path,
@@ -33325,27 +33359,33 @@ function discoverPackagesAndProjects(manifest, readBytes, ts2, diagnostics) {
   packages.sort((a, b) => utf8Compare(a.root, b.root));
   return { packages, projects, packageByRoot };
 }
-function resolveConfigReference(fromConfigPath, reference) {
-  if (typeof reference !== "string" || reference.length === 0) return null;
-  const directory = fromConfigPath.includes("/") ? fromConfigPath.slice(0, fromConfigPath.lastIndexOf("/")) : "";
-  const segments = directory === "" ? [] : directory.split("/");
-  let candidate = reference;
-  if (candidate.startsWith("./") || candidate.startsWith("../")) {
-    for (const segment of candidate.split("/")) {
-      if (segment === ".") continue;
-      if (segment === "..") {
-        if (!segments.length) return null;
-        segments.pop();
-      } else segments.push(segment);
-    }
-    candidate = segments.join("/");
-  } else if (candidate.startsWith("/")) {
-    return null;
-  } else {
-    return null;
+function resolveRelativeConfig(from, path) {
+  if (!path || path.startsWith("/") || path.includes("\\") || path.includes(":")) return null;
+  const joined = posix2.join(posix2.dirname(from), path);
+  return joined === ".." || joined.startsWith("../") ? null : joined;
+}
+function resolveExtendedConfig(parent, base, inputs, readBytes, packageFiles) {
+  if (base.startsWith(".")) {
+    const path = resolveRelativeConfig(parent, base);
+    return path && (inputs.has(path) || path.endsWith(".json") ? path : path + ".json");
   }
-  if (candidate.endsWith("/")) candidate = candidate.slice(0, -1);
-  return candidate === "" ? null : candidate;
+  if (!base || base.startsWith("/") || base.includes("\\") || base.split("/").some((part) => part === "..")) return null;
+  for (let dir = posix2.dirname(parent); ; dir = posix2.dirname(dir)) {
+    const path = posix2.join(dir, "node_modules", base);
+    for (const candidate of [path, path + ".json"]) if (inputs.has(candidate)) return candidate;
+    const manifest = posix2.join(path, "package.json");
+    if (packageFiles.some((entry) => entry.path === manifest)) {
+      try {
+        const { tsconfig } = JSON.parse(readBytes(manifest).toString("utf8"));
+        const named = typeof tsconfig === "string" && resolveRelativeConfig(manifest, tsconfig);
+        if (inputs.has(named)) return named;
+      } catch {
+      }
+    }
+    const index = posix2.join(path, "tsconfig.json");
+    if (inputs.has(index)) return index;
+    if (dir === ".") return null;
+  }
 }
 function createRestrictedHost({ ts: ts2, inventorySet, readBytes, libMap, logicalToHost, depsMap }) {
   const sourceFileCache = /* @__PURE__ */ new Map();
@@ -34193,29 +34233,32 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   context.symbolRows = /* @__PURE__ */ new Map();
   context.normalizeModulePath = (fileName) => normalizeModulePath(fileName, context);
   context.endpointContractPaths = manifest.sourceFiles.concat(manifest.otherFiles).map((file4) => file4.path).filter((path) => path === "lekalo/endpoints.json" || path.endsWith("/lekalo/endpoints.json")).sort((a, b) => utf8Compare(a, b));
-  const rootNames = [];
   const defaults = {
     module: ts2.ModuleKind.ESNext,
     moduleResolution: ts2.ModuleResolutionKind.Bundler,
-    noEmit: true,
     skipLibCheck: false,
     allowJs: false
   };
-  const options = { ...defaults };
+  const drizzlePaths = drizzleAttachment.attached ? drizzleClosureMapping(drizzleClosure) : {};
+  if (!drizzlePaths) throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
+  const plans = [];
+  const configured = /* @__PURE__ */ new Set();
+  function addPlan(configPath, fileNames, parsedOptions) {
+    const options = { ...defaults, ...parsedOptions, noEmit: true, disableSourceOfProjectReferenceRedirect: true };
+    if (drizzleAttachment.attached) options.paths = { ...drizzlePaths, ...options.paths };
+    const roots2 = new Set(fileNames);
+    for (const root of roots2) configured.add(root);
+    plans.push({ configPath, roots: roots2, options });
+  }
   for (const project of projects) {
     const parsed = ts2.parseJsonConfigFileContent(
-      project.raw ?? {},
+      project.raw,
       host,
       `/lekalo/project/${project.directory}`,
       void 0,
       `/lekalo/project/${project.configPath}`
     );
-    for (const fileName of parsed.fileNames) rootNames.push(fileName);
-    if (parsed.options && Object.keys(parsed.options).length > 0) {
-      for (const [key, value] of Object.entries(parsed.options)) {
-        options[key] = value;
-      }
-    }
+    addPlan(project.configPath, parsed.fileNames, parsed.options);
     for (const diagnostic of parsed.errors) {
       if (index.diagnostics.length < MAX_DIAGNOSTICS) {
         index.diagnostics.push({
@@ -34228,27 +34271,17 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       }
     }
   }
-  options.noEmit = true;
-  options.disableSourceOfProjectReferenceRedirect = true;
-  if (drizzleAttachment.attached) {
-    const drizzlePaths = drizzleClosureMapping(drizzleClosure);
-    if (drizzlePaths === null) {
-      throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
-    }
-    options.paths = { ...drizzlePaths, ...options.paths };
+  const unconfigured = manifest.sourceFiles.map((file4) => `/lekalo/project/${file4.path}`).filter((path) => !configured.has(path));
+  if (unconfigured.length || !plans.length) addPlan(null, unconfigured, {});
+  programOptions = plans.length === 1 ? plans[0].options : plans.map(({ configPath, options }) => ({ configPath, options }));
+  const active = plans.filter((plan) => plan.roots.size).sort((a, b) => (b.configPath?.split("/").length ?? 0) - (a.configPath?.split("/").length ?? 0));
+  if (!active.length) return finalizeScan(index, manifest, profile, readView, programOptions);
+  for (const plan of active) {
+    plan.program = ts2.createProgram({ rootNames: [...plan.roots], options: plan.options, host });
+    collectDiagnostics({ ts: ts2, program: plan.program, context, index });
   }
-  programOptions = options;
-  const configured = new Set(rootNames);
-  for (const file4 of manifest.sourceFiles) {
-    const hostName = `/lekalo/project/${file4.path}`;
-    if (!configured.has(hostName) && !configured.has(file4.path)) {
-      rootNames.push(hostName);
-    }
-  }
-  if (rootNames.length === 0) {
-    return finalizeScan(index, manifest, profile, readView, programOptions);
-  }
-  const program = ts2.createProgram({ rootNames, options, host });
+  index.diagnostics = [...new Map(index.diagnostics.map((row) => [canonicalText(row), row])).values()];
+  const program = workspaceProgram(active);
   context.program = program;
   const checker = program.getTypeChecker();
   for (const sourceFile of program.getSourceFiles()) {
@@ -34268,7 +34301,6 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   indexExports({ ts: ts2, checker, program, packageIndex, index, context });
   indexReferences({ ts: ts2, checker, program, context, index });
   indexRoutesAndTests({ ts: ts2, checker, program, context, index });
-  collectDiagnostics({ ts: ts2, program, context, index });
   collectAnySurfaces({ ts: ts2, checker, program, context, index });
   if (frameworks.includes(HONO_PROVIDER_ID)) {
     const hono = scanHonoProvider({

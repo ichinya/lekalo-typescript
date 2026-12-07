@@ -13,13 +13,14 @@ test("scan nested workspace roots with inherited JSX options and mixed-case sour
   t.after(() => rmSync(root, {recursive: true, force: true}));
   const sources = {
     "app/package.json": JSON.stringify({private: true, workspaces: ["core", "web"]}),
-    "app/shared-options.json": JSON.stringify({compilerOptions: {strict: true, target: "ES2022", types: []}}),
-    "app/tsconfig.base.json": JSON.stringify({extends: "./shared-options.json", compilerOptions: {jsx: "react-jsx"}}),
+    "app/node_modules/shared-config/base.json": JSON.stringify({compilerOptions: {strict: true, target: "ES2022", types: []}}),
+    "app/tsconfig.base.json": JSON.stringify({extends: "shared-config/base.json", compilerOptions: {jsx: "react-jsx"}}),
     "app/core/package.json": JSON.stringify({name: "@public/core"}),
     "app/core/tsconfig.json": JSON.stringify({extends: "../tsconfig.base.json", include: ["src"]}),
     "app/core/src/clientPcs.ts": "export const clientPcs = 2;\n",
     "app/web/package.json": JSON.stringify({name: "@public/web", dependencies: {react: "^19"}, devDependencies: {vite: "^7"}}),
-    "app/web/tsconfig.json": JSON.stringify({extends: "../tsconfig.base.json", include: ["src"], compilerOptions: {
+    "app/web/tsconfig.json": JSON.stringify({files: [], references: [{path:"./tsconfig.app.json"}]}),
+    "app/web/tsconfig.app.json": JSON.stringify({extends: "../tsconfig.base.json", include: ["src"], compilerOptions: {
       paths: {"react/jsx-runtime": ["./src/jsx-runtime.d.ts"]},
     }}),
     "app/web/src/jsx-runtime.d.ts": "export namespace JSX { interface Element {} interface IntrinsicElements { button: { children?: string } } }",
@@ -94,7 +95,7 @@ test("scan nested workspace roots with inherited JSX options and mixed-case sour
   assert.deepEqual(index.diagnostics.filter(row => row.severity === "error"), []);
   assert.deepEqual(readView.counters(), {filesRead: Object.keys(sources).length, bytesRead: bytes});
   assert.deepEqual(index.projects.map(project => project.extendsChain.map(link => link.resolved)), [
-    ["app/tsconfig.base.json", "app/shared-options.json"], ["app/tsconfig.base.json", "app/shared-options.json"],
+    ["app/tsconfig.base.json", "app/node_modules/shared-config/base.json"], ["app/tsconfig.base.json", "app/node_modules/shared-config/base.json"], [],
   ]);
   assert.deepEqual(index.symbols.filter(row => row.module === "app/web/src/App.tsx").map(row => row.qualifiedName).sort(),
     ["App", "Props", "Props.label", "useLabel"]);
@@ -103,4 +104,61 @@ test("scan nested workspace roots with inherited JSX options and mixed-case sour
   smaller.permittedProjectRoot = root;
   const refused = scanner.scanOperation({operation:"scan", profile, readView:smaller, limits:{bytes:bytes - 1}});
   assert.deepEqual(refused.diagnostics[0].bound, {found:bytes, limit:bytes - 1});
+});
+
+test("scan keeps compiler diagnostics and framework evidence from both configured projects", async t => {
+  const root = mkdtempSync(join(tmpdir(), "lekalo-project-options-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const readRoots = [];
+  for (const [name, strictNullChecks] of [["core", true], ["web", false]]) {
+    mkdirSync(join(root, name));
+    writeFileSync(join(root, name, "tsconfig.json"), JSON.stringify({
+      compilerOptions: {strictNullChecks, paths: {hono: ["./hono.d.ts"]}, types: []},
+      include: ["*.ts"],
+    }));
+    writeFileSync(join(root, name, "hono.d.ts"), "export declare class Hono { get(path: string, handler: () => void): void }");
+    writeFileSync(join(root, name, "app.ts"), [
+      'import {Hono} from "hono";',
+      'export const value: string = null;',
+      'export const app = new Hono();',
+      `app.get("/${name}", () => {});`,
+    ].join("\n"));
+    readRoots.push({kind: "tree", path: name});
+  }
+  const {__lekaloKernel: kernel, __lekaloScanner: scanner} = await loadAdapter();
+  const profile = kernel.validateResolvedProjectProfile({id: "standalone", target: "node-typescript", mode: "observed",
+    readRoots, exclusions: [], provenance: {origin: "declared", revision: "fixture", disposition: "public-fixture"}});
+  const index = scanner.runScan({profile, readView: kernel.createReadView(root, profile.readRoots, profile),
+    permittedProjectRoot: root, frameworks: ["hono"]});
+  assert.deepEqual(index.diagnostics.filter(row => row.severity === "error").map(row => [row.path, row.code]),
+    [["core/app.ts", "2322"]]);
+  assert.equal(index.frameworks.hono.provider.counts.apps, 2);
+  assert.equal(index.frameworks.hono.provider.counts.routes, 2);
+  assert.deepEqual(index.symbols.filter(row => row.qualifiedName === "value").map(row => row.module).sort(),
+    ["core/app.ts", "web/app.ts"]);
+});
+
+test("lint preserves mixed-case sources in negotiated evidence and keeps lowercase evidence compatible", async t => {
+  const root = mkdtempSync(join(tmpdir(), "lekalo-lint-case-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  mkdirSync(join(root, "src"));
+  const kernel = (await loadAdapter()).__lekaloKernel;
+  const revision = {state: "unknown"}, digest = {state: "known", value: "sha256:" + "0".repeat(64)};
+  function request(path, version) {
+    return kernel.validateRequestObject({protocol:"lekalo.target/v1", protocol_version: version, request_id:"req-" + "0".repeat(64),
+      operation:"lint", target:"node-typescript", project_root:".", lint_request:{scope:["example"], files:[path], bindings:[],
+        pins:{revision, ir:digest, model:digest, capabilities:revision, observed:revision, profile:revision}}});
+  }
+  for (const [path, protocol, evidenceVersion] of [
+    ["src/Service.ts", "1.3.1", "1.3.2"], ["src/service.ts", "1.3.1", "0.6.4"], ["src/service.ts", "1.1.0", "0.6.4"],
+  ]) {
+    writeFileSync(join(root, path), "export const service = 1;");
+    const {response} = kernel.createKernel().dispatch(request(path, protocol), {permittedProjectRoot: root});
+    const evidence = response.result.lint_evidence;
+    assert.equal(evidence.schemaVersion, "lekalo/ai-lint-evidence/v" + evidenceVersion);
+    assert.equal(evidence.identity, "dev.lekalo.ai-lint-evidence@" + evidenceVersion);
+    assert.deepEqual(evidence.sources.map(source => source.path), [path]);
+    rmSync(join(root, path));
+  }
+  assert.throws(() => request("src/Service.ts", "1.1.0"), /lint-request-order-path/);
 });

@@ -37,8 +37,11 @@ Copy either `standalone/` or `workspace/` into a disposable user project:
 With target protocol 1.3.1, the package opts into the scan profile's explicit
 `readRoots`. For example, an npm workspace can grant `app/package.json`,
 `app/tsconfig.base.json`, each package's `tsconfig.json` and `package.json`,
-and trees `app/core/src` and `app/web/src`. Declare every relative
-`extends` file in the chain. Nested packages use the longest matching
+and trees `app/core/src` and `app/web/src`. Include referenced project
+configs (for example `tsconfig.app.json`) and their full `extends` chains.
+For a base provided by an npm package, grant its required files in
+`node_modules`, including package metadata used for resolution. The scanner
+analyzes each project using its own compiler options. Nested packages use the longest matching
 package root. The host checks described roots against the caller's grant
 before staging the read-only project view.
 
