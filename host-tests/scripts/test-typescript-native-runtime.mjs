@@ -73,6 +73,10 @@ capabilities:{adapter,protocol_versions:['0.3.2','1.3.1'],operations:['describe'
   const receipts = [run('describe', join(artifacts, 'adapter.mjs'), 'ok')];
   assert.equal(receipts[0].version, '1.3.1');
   receipts.push(run('forged', join(artifacts, 'forged.mjs'), 'provenance-refused'));
+  // The retired peer replies to the initial probe with its own wire version.
+  const retired = join(artifacts, 'retired.mjs');
+  writeFileSync(retired, forged.replace('protocol_version:request.protocol_version', "protocol_version:'1.3.0'"));
+  receipts.push(run('retired', retired, 'protocol-refused'));
   // Missing/tampered transitive assets refuse during package admission, before
   // describe can start either code component.
   const packageCheck = () => spawnSync(cli, ['--json', 'adapter', 'install', `path:${artifacts}`, '--dry-run', '--project', '.'], {cwd: work, encoding: 'utf8', timeout: 20000, windowsHide: true});

@@ -40,6 +40,9 @@ fn main() {
     });
     let (outcome, version) = match result {
         Ok(version) => ("ok", Some(version)),
+        Err(TargetFailure::ProtocolMismatch { .. }) if mode == "retired" => {
+            ("protocol-refused", None)
+        }
         Err(TargetFailure::Cancelled) => ("cancelled", None),
         Err(TargetFailure::Timeout) => ("timeout", None),
         Err(TargetFailure::OutputLimit { .. }) => ("output-limit", None),
