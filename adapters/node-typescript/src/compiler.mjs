@@ -257,10 +257,31 @@ export function workspaceProgram(projects) {
   // prefer the project that explicitly includes the file as a compilation root.
   for (const {file, program} of files.values()) owners.set(file, program);
   const owner = node => owners.get(node.getSourceFile());
+  // An import and its exported declaration can belong to different project
+  // snapshots. Join aliases to the exporting project's symbol for that same
+  // source declaration, so routes and bindings compare the same identity.
+  const aliases = new WeakMap();
+  function exportedSymbol(symbol, importingChecker) {
+    if (!symbol || aliases.has(symbol)) return aliases.get(symbol) ?? symbol;
+    for (const declaration of symbol.declarations ?? []) {
+      const file = files.get(declaration.getSourceFile().fileName);
+      if (!file?.direct || !declaration.name) continue;
+      const declaringChecker = file.program.getTypeChecker();
+      if (declaringChecker === importingChecker) break;
+      const exported = declaringChecker.getSymbolAtLocation(declaration.name);
+      if (exported?.name === symbol.name) {
+        aliases.set(symbol, exported);
+        return exported;
+      }
+    }
+    aliases.set(symbol, symbol);
+    return symbol;
+  }
   const checker = new Proxy({}, {get(_, method) {
     return (value, ...args) => {
       const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
-      return delegate[method](value, ...args);
+      const result = delegate[method](value, ...args);
+      return method === 'getAliasedSymbol' ? exportedSymbol(result, delegate) : result;
     };
   }});
   return {

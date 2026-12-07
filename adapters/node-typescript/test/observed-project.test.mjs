@@ -131,12 +131,14 @@ test("scan keeps compiler diagnostics and framework evidence from both configure
       compilerOptions: {strictNullChecks, paths: {hono: ["./hono.d.ts"]}, types: []},
       include: ["*.ts"],
     }));
-    writeFileSync(join(root, name, "hono.d.ts"), "export declare class Hono { get(path: string, handler: () => void): void }");
+    writeFileSync(join(root, name, "hono.d.ts"), "export declare class Hono { get(path: string, handler: () => void): void; route(path: string, child: Hono): void }");
     writeFileSync(join(root, name, "app.ts"), [
       'import {Hono} from "hono";',
+      ...(name === 'web' ? ['import {app as fromCore} from "../core/app";'] : []),
       'export const value: string = null;',
       'export const app = new Hono();',
       `app.get("/${name}", () => {});`,
+      ...(name === "web" ? ['app.route("/mount", fromCore);'] : []),
     ].join("\n"));
     readRoots.push({kind: "tree", path: name});
   }
@@ -149,6 +151,8 @@ test("scan keeps compiler diagnostics and framework evidence from both configure
     [["core/app.ts", "2322"]]);
   assert.equal(index.frameworks.hono.provider.counts.apps, 2);
   assert.equal(index.frameworks.hono.provider.counts.routes, 2);
+  assert.ok(index.frameworks.hono.records.some(row => row.path === "/mount/core"));
+  assert.ok(index.frameworks.hono.records.some(row => row.path === "/web"));
   assert.deepEqual(index.symbols.filter(row => row.qualifiedName === "value").map(row => row.module).sort(),
     ["core/app.ts", "web/app.ts"]);
 });

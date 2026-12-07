@@ -24715,10 +24715,28 @@ function workspaceProgram(projects) {
   }
   for (const { file: file4, program } of files.values()) owners.set(file4, program);
   const owner = (node) => owners.get(node.getSourceFile());
+  const aliases = /* @__PURE__ */ new WeakMap();
+  function exportedSymbol(symbol, importingChecker) {
+    if (!symbol || aliases.has(symbol)) return aliases.get(symbol) ?? symbol;
+    for (const declaration of symbol.declarations ?? []) {
+      const file4 = files.get(declaration.getSourceFile().fileName);
+      if (!file4?.direct || !declaration.name) continue;
+      const declaringChecker = file4.program.getTypeChecker();
+      if (declaringChecker === importingChecker) break;
+      const exported = declaringChecker.getSymbolAtLocation(declaration.name);
+      if (exported?.name === symbol.name) {
+        aliases.set(symbol, exported);
+        return exported;
+      }
+    }
+    aliases.set(symbol, symbol);
+    return symbol;
+  }
   const checker = new Proxy({}, { get(_, method) {
     return (value, ...args) => {
       const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
-      return delegate[method](value, ...args);
+      const result = delegate[method](value, ...args);
+      return method === "getAliasedSymbol" ? exportedSymbol(result, delegate) : result;
     };
   } });
   return {

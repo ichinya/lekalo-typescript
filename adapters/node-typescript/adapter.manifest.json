@@ -103,7 +103,7 @@
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:6ef7a03947aa88f71d9c438dc2f6a1037c5eed6b207ee9e36eb321a44694c15b"
+        "digest": "sha256:8f61fea5a4da94a20399550213d165d587a550ef681c07254ef5b06376309281"
       }
     ]
   },
@@ -115,16 +115,16 @@
     "windows-x64"
   ],
   "integrity": {
-    "packageDigest": "sha256:ccd7e8aa3a81bd79cabc7d4f2368023727f21bfc70da773988df5f3d8c116b2c",
+    "packageDigest": "sha256:d4039a0035985a63969c469a43c6a492a89cec112e00ecf42d18ffef7b8f0f4c",
     "files": [
       {
         "path": "adapter.mjs",
-        "digest": "sha256:51a2581fc7038f7ae81da6838db8532295a292fb0a2200fb810e7e2b020db898",
-        "bytes": 6180304
+        "digest": "sha256:6e7908bf6b7f75beb577736377aaf158f855fa82bb593bf0c39ed6d98cca4dbe",
+        "bytes": 6181142
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:6ef7a03947aa88f71d9c438dc2f6a1037c5eed6b207ee9e36eb321a44694c15b",
+        "digest": "sha256:8f61fea5a4da94a20399550213d165d587a550ef681c07254ef5b06376309281",
         "bytes": 21514
       },
       {
