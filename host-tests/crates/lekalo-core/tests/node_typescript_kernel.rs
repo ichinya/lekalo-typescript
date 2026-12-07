@@ -69,11 +69,7 @@ fn the_kernel_describes_itself_through_the_production_client() {
     let described = client
         .describe(&command, &sandbox.dir)
         .expect("the kernel handshake must succeed");
-    assert_eq!(
-        described.negotiated_version,
-        lekalo_core::target_protocol::version::negotiate(&["1.3.0".into(), "1.3.1".into()])
-            .unwrap()
-    );
+    assert_eq!(described.negotiated_version, "1.3.1");
     assert_eq!(
         described.capabilities.adapter.id,
         "lekalo-target-node-typescript"
@@ -185,21 +181,31 @@ fn the_kernel_refuses_invalid_protocol_input_without_a_fake_envelope() {
 }
 
 #[test]
-fn the_committed_adapter_manifest_parses() {
+fn the_committed_manifest_matches_the_provisioned_package() {
+    use lekalo_core::adapter_package::{
+        discovery::{Custody, DiscoveryCandidate},
+        verify_package, ManifestDocument,
+    };
+
     let bytes = include_bytes!(
         "../../../tests/external/lekalo-typescript/adapters/node-typescript/adapter.manifest.json",
     );
-    let document = lekalo_core::adapter_package::ManifestDocument::from_bytes(bytes)
-        .expect("the committed adapter manifest must parse");
+    let document =
+        ManifestDocument::from_bytes(bytes).expect("the committed adapter manifest must parse");
     assert_eq!(document.adapter_id(), "lekalo-target-node-typescript");
     assert_eq!(document.adapter_version().as_str(), "1.3.0");
-    // The qualified bundler rebuild changes the embedded artifact.
-    // Keep the exemplar bound to the rebuilt package
-    // digest independently verified by test-adapter-manifest-golden.
     assert_eq!(
-        document.package_digest().as_str(),
-        "sha256:38f7b838cf3734796448be81244ed74da85c3cb96408373dc85a06754058db58"
+        document.protocol_versions(),
+        ["0.3.2", "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"]
     );
+    let root = PathBuf::from(kernel_path());
+    let candidate = DiscoveryCandidate {
+        manifest: document,
+        package_root: Some(root.parent().expect("package root").to_path_buf()),
+        synthesized: false,
+        custody: Custody::ProjectPath,
+    };
+    verify_package(&candidate).expect("file, package and runtime digests match the shipped bytes");
 }
 
 /// Cross-check the JS-authored package digest, then require the
