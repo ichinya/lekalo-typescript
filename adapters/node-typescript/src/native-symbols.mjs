@@ -48,12 +48,15 @@ export function nativeInventory(index) {
     ...(s.signature===null?{}:{signature:s.signature}),
   })).sort((a,b)=>compare(a.native,b.native));
 }
-/** One bounded complete root subtree, not a depth-truncated projection. */
-export function ownedNativeSymbols(rows,native) {
-  const byKey = new Map(rows.map(s=>[s.native,s]));
-  return rows.filter(s=>{
-    let current=s;
-    while(current){if(current.native===native)return true;current=byKey.get(current.member_of);}
-    return false;
-  });
+/** Partition a validated, ordered declaration forest once for all scan entries. */
+export function groupNativeRoots(rows) {
+  const byKey = new Map(rows.map(row => [row.native, row]));
+  const groups = new Map();
+  for (const row of rows) {
+    let owner = row;
+    while (owner.member_of !== undefined) owner = byKey.get(owner.member_of);
+    if (!groups.has(owner.native)) groups.set(owner.native, []);
+    groups.get(owner.native).push(row);
+  }
+  return groups;
 }

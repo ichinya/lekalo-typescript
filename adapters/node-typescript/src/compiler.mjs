@@ -27,7 +27,7 @@ export function createCompiler(apiFactory = options => {
 }) {
   let api, host = null, sequence = 0;
   const overlay = new Map(), snapshots = [], sourceCache = new Map();
-  const key = name => absolute(name).toLowerCase();
+  const key = absolute;
   const fs = {
     readFile(name) {
       const path = logical(name), own = overlay.get(key(path));

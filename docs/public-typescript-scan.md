@@ -34,15 +34,35 @@ Copy either `standalone/` or `workspace/` into a disposable user project:
 | Standalone | `package.json`, `tsconfig.json`, `src/**` |
 | Workspace | `package.json`, `tsconfig.json`, `packages/**` |
 
-These are literal profile roots admitted by the shipped manifest, not
-permission to read every repository path. Root package ownership and nested
-package ownership use the longest matching package root. The profile id
-`standalone` names the adapter launch binding; it does not prohibit a
-workspace underneath that project root. Portable source paths and the
-scanner's existing bounded TypeScript subset still apply. Symbol proposals
-use the existing semantic-id grammar (lowercase dotted segments); names
-that cannot be represented refuse rather than being truncated or guessed.
-Negotiated protocol `1.3.0` binds the selected compiler and carries top-level binding proposals and the
+With target protocol 1.3.1, the package opts into the scan profile's explicit
+`readRoots`. For example, an npm workspace can grant `app/package.json`,
+`app/tsconfig.base.json`, each package's `tsconfig.json` and `package.json`,
+and trees `app/core/src` and `app/web/src`. Declare every relative
+`extends` file in the chain. Nested packages use the longest matching
+package root. The host checks described roots against the caller's grant
+before staging the read-only project view.
+
+Observed paths retain their original ASCII case, including `clientPcs.ts`
+and `App.tsx`. Use the project's JSX compiler options and include the type
+declarations needed to resolve JSX and imported libraries. The compiler
+records exported components, props and hooks as observed declarations.
+Confirming a binding remains a separate operation.
+
+The scan budget is 16 MiB of unique files in the declared input inventory,
+up to 4,096 files and 4 MiB per file. Configs, declarations and non-source
+files in those roots count too. The 1 MiB request envelope carries control
+data. Compiler probes reuse bytes already read during this scan.
+
+Set `provenance.disposition` to `user-confirmed` for an explicitly confirmed
+project profile, `public-fixture` for public test data or `unconfirmed`.
+With `--json`, `target.operation-failed.data.code` distinguishes unresolved
+imports, compiler errors, reference limits, source limits and uncertain
+symbols. For located refusals, inspect the diagnostic's `source`,
+`related_locations` and `causes`. The source range identifies an unresolved
+import or call when the compiler supplies its position. For an input byte limit, the cause
+reports `found` and `limit` in bytes.
+
+Negotiated protocol `1.3.1` binds the selected compiler and carries top-level binding proposals and the
 complete bounded native declaration forest, including class/interface
 members, method-local declarations and lexical owners. These native rows
 are evidence, not inferred business entities. Each root subtree is limited
@@ -139,8 +159,9 @@ and never count as the public positive lane.
 
 ## Native inventory and change review (1.1.0)
 
-Adapter package `1.3.0` negotiates the
-[`1.3.0` wire schema](../contracts/target-protocol.schema.v1.3.0.json), preserving the native inventory surface introduced in `1.1.0`.
+The adapter negotiates target protocol `1.3.1` with a supporting host.
+Protocol `1.3.0` remains available for older hosts and preserves the
+native inventory introduced in `1.1.0`.
 Observed scan/index successors carry native declarations, per-candidate
 binding evidence and explicit type uncertainty. Published predecessor
 contracts retain their original bytes. An accepted native index cannot be

@@ -39,14 +39,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/package-contract@727243fd12b0eb52409ddb41d8bbbfa143098191
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: ae5cc82e8d70aa7a343e4c9c7beb88de0f573ab7
 
   expression-parity:
     runs-on: ubuntu-latest
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: ae5cc82e8d70aa7a343e4c9c7beb88de0f573ab7
       - uses: dtolnay/rust-toolchain@stable
       - run: node scripts/external-tool.mjs --provision
       - run: node scripts/external-tool.mjs --build-services

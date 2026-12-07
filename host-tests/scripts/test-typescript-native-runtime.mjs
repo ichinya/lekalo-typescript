@@ -71,7 +71,7 @@ capabilities:{adapter,protocol_versions:['0.3.2','1.3.0'],operations:['describe'
     assert.ok(receipt.elapsed_ms < 12000, 'peer cleanup must finish within the host deadline'); return receipt;
   };
   const receipts = [run('describe', join(artifacts, 'adapter.mjs'), 'ok')];
-  assert.equal(receipts[0].version, '1.3.0');
+  assert.equal(receipts[0].version, existsSync(join(repo, 'contracts/target-protocol.schema.v1.3.1.json')) ? '1.3.1' : '1.3.0');
   receipts.push(run('forged', join(artifacts, 'forged.mjs'), 'provenance-refused'));
   // Missing/tampered transitive assets refuse during package admission, before
   // describe can start either code component.

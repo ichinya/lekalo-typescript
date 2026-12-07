@@ -2,8 +2,8 @@
   "schema_version": "lekalo/compiler-runtime/v1.3.0",
   "entry": {
     "path": "adapter.mjs",
-    "digest": "sha256:78d9984809776b8e740255951955b14d5d66e254fc29b93d92519aac5fdf3447",
-    "bytes": 6173566
+    "digest": "sha256:cc92ffad49323282f410c70c3a3daa658372a1a7bdc23d555ae68251d38dfc6a",
+    "bytes": 6177445
   },
   "compilers": [
     {

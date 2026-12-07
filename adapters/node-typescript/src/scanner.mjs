@@ -44,7 +44,7 @@ import {
   resolveDrizzleAttachment,
 } from "@lekalo/typescript-drizzle/drizzle-evidence.mjs";
 import { HONO_PROVIDER_ID, scanHonoProvider } from "@lekalo/typescript-hono/hono-scanner.mjs";
-import {nativeInventory, ownedNativeSymbols, validNativeSymbols} from "./native-symbols.mjs";
+import {nativeInventory, groupNativeRoots, validNativeSymbols} from "./native-symbols.mjs";
 
 // ---------------------------------------------------------------------------
 // 1. Bounds, domains, and small utilities.
@@ -261,7 +261,7 @@ function isDeclarationFile(path) {
 }
 function isConfigFile(path) {
   const base = path.split("/").pop();
-  return CONFIG_NAMES.includes(base);
+  return CONFIG_NAMES.includes(base) || /^tsconfig\.[a-zA-Z0-9._-]+\.json$/.test(base);
 }
 
 /** One scan's content-addressed manifest: every input that can matter. */
@@ -354,7 +354,10 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
     packages.push(pkg);
     packageByRoot.set(pkg.root, pkg);
   }
+  const configInputs = new Set([...manifest.configFiles, ...manifest.otherFiles]
+    .filter(file => file.path.endsWith(".json")).map(file => file.path));
   for (const entry of manifest.configFiles) {
+    if (!CONFIG_NAMES.includes(entry.path.split("/").at(-1))) continue;
     const text = readBytes(entry.path).toString("utf8");
     const result = ts.readConfigFile(entry.path, () => text);
     if (result.error) {
@@ -366,7 +369,7 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
       });
       continue;
     }
-    const directory = entry.path.slice(0, -"tsconfig.json".length).replace(/\/$/, "");
+    const directory = entry.path.split("/").slice(0, -1).join("/");
     const raw = result.config ?? {};
     const references = Array.isArray(raw.references)
       ? raw.references
@@ -379,14 +382,21 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
       : [];
     const extendsChain = [];
     let currentExtends = typeof raw.extends === "string" ? raw.extends : null;
-    while (currentExtends && extendsChain.length < 8) {
-      const resolved = resolveConfigReference(entry.path, currentExtends);
-      if (resolved === null || !manifest.configFiles.some((config) => config.path === resolved)) {
-        extendsChain.push({ path: currentExtends, resolved, inScope: resolved !== null });
+    const visited = new Set([entry.path]);
+    let parent = entry.path;
+    while (currentExtends) {
+      let resolved = resolveConfigReference(parent, currentExtends);
+      if (resolved && !resolved.endsWith(".json")) resolved += ".json";
+      const inScope = configInputs.has(resolved);
+      extendsChain.push({path: currentExtends, resolved, inScope});
+      if (!inScope || visited.has(resolved) || extendsChain.length > 8) {
+        diagnostics.push({code: "config-extends", path: parent, severity: "error"});
         break;
       }
-      extendsChain.push({ path: currentExtends, resolved, inScope: true });
-      currentExtends = null;
+      visited.add(resolved);
+      const next = ts.readConfigFile(resolved, () => readBytes(resolved).toString("utf8"));
+      parent = resolved;
+      currentExtends = typeof next.config?.extends === "string" ? next.config.extends : null;
     }
     projects.push({
       configPath: entry.path,
@@ -412,7 +422,10 @@ function resolveConfigReference(fromConfigPath, reference) {
   if (candidate.startsWith("./") || candidate.startsWith("../")) {
     for (const segment of candidate.split("/")) {
       if (segment === ".") continue;
-      if (segment === "..") segments.pop();
+      if (segment === "..") {
+        if (!segments.length) return null;
+        segments.pop();
+      }
       else segments.push(segment);
     }
     candidate = segments.join("/");
@@ -446,11 +459,11 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
     return undefined;
   };
 
-  const resolveInventory = (hostName) => inventorySet.get(hostName) ?? inventorySet.get(hostName.toLowerCase());
+  const resolveInventory = (hostName) => inventorySet.get(hostName);
 
   const host = {
-    useCaseSensitiveFileNames: () => false,
-    getCanonicalFileName: (name) => name.toLowerCase(),
+    useCaseSensitiveFileNames: () => true,
+    getCanonicalFileName: (name) => name,
     getCurrentDirectory: () => currentDirectory,
     getNewLine: () => "\n",
     // Use the pinned compiler's target-specific library entrypoint. The
@@ -461,7 +474,7 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 
     fileExists(hostName) {
       const normalized = hostName.replaceAll("\\", "/");
-      const key = normalized.toLowerCase();
+      const key = normalized;
       if (existsCache.has(key)) return existsCache.get(key);
       let result;
       if (resolveInventory(normalized) !== undefined) {
@@ -502,7 +515,7 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 
     getSourceFile(hostName, languageVersion) {
       const normalized = hostName.replaceAll("\\", "/");
-      const key = normalized.toLowerCase();
+      const key = normalized;
       const cached = sourceFileCache.get(key);
       if (cached) return cached;
       const text = host.readFile(normalized);
@@ -562,21 +575,16 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 /** The exact host-to-logical inventory map of one scan. */
 function buildInventorySet(manifest) {
   const set = new Map();
-  const addLogical = (logical) => {
-    set.set(logical, logical);
-    set.set(logical.toLowerCase(), logical);
-  };
   for (const file of [
     ...manifest.sourceFiles,
     ...manifest.configFiles,
     ...manifest.packageFiles,
     ...manifest.otherFiles,
   ]) {
-    addLogical(file.path);
+    set.set(file.path, file.path);
     // Compiler-side spellings anchored at the virtual current directory.
     const host = `/lekalo/project/${file.path}`;
     set.set(host, file.path);
-    set.set(host.toLowerCase(), file.path);
   }
   return set;
 }
@@ -1084,11 +1092,15 @@ function indexReferences({ ts, checker, program, context, index }) {
               }));
             }
           } else {
+            const position = sourceFile.getLineAndCharacterOfPosition(moduleSpecifier.getStart(sourceFile));
             index.anyUncertainty.push({
               path: fromModule,
               kind: 'unresolved-import',
               detail: moduleSpecifier.text.slice(0, 128),
-              line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+              line: position.line + 1,
+              // Skip the opening quote. The host resolves these UTF-16 columns in its own copy.
+              column: position.character + 2,
+              width: moduleSpecifier.getWidth(sourceFile) - 2,
             });
           }
         }
@@ -1122,11 +1134,15 @@ function indexReferences({ ts, checker, program, context, index }) {
           const target = node.expression.kind === ts.SyntaxKind.Identifier
             ? node.expression.text
             : node.expression.name?.text ?? "dynamic";
+          const callee = node.expression.name ?? node.expression;
+          const position = sourceFile.getLineAndCharacterOfPosition(callee.getStart(sourceFile));
           index.anyUncertainty.push({
             path: fromModule,
             kind: 'unresolved-call',
             detail: String(target).slice(0, 64),
-            line,
+            line: position.line + 1,
+            column: position.character + 1,
+            width: target.length,
           });
         }
       }
@@ -1154,14 +1170,7 @@ function makeReference({ fromModule, fromNative, toModule, toNative, toExternal,
 function normalizeModulePath(hostFileName, context) {
   if (typeof hostFileName !== 'string') return null;
   const normalized = hostFileName.split("\\").join("/");
-  if (context.inventorySet.has(normalized)) {
-    return context.inventorySet.get(normalized);
-  }
-  const lowered = normalized.toLowerCase();
-  if (context.inventorySet.has(lowered)) {
-    return context.inventorySet.get(lowered);
-  }
-  return null;
+  return context.inventorySet.get(normalized) ?? null;
 }
 
 
@@ -1362,6 +1371,7 @@ function collectDiagnostics({ ts, program, context, index }) {
         : diagnostic.category === ts.DiagnosticCategory.Warning ? 'warning' : 'suggestion',
       path,
       line: position ? position.line + 1 : null,
+      ...(position && diagnostic.length > 0 ? {column: position.character + 1, width: diagnostic.length} : {}),
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').slice(0, 256),
     });
   };
@@ -1488,29 +1498,25 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   };
   const roots = readView.roots;
   const inventory = enumerateInventory(permittedProjectRoot, roots, profile);
-  // The optional second argument is a per-call limits override (used by
-  // the framework provider's readDataFile to bound one declared data
-  // file to its own file/byte budget); without it the whole-scan limits
-  // apply (issue #115 fix round: the per-file 64 KiB bound is enforced
-  // by the read view again, never dropped on the floor).
-  const readBytes = (logicalPath, perCall) => {
-    if (perCall) {
-      // Per-call bound (used by the framework provider's readDataFile):
-      // the read view counters are cumulative, so the single-read
-      // allowance is translated into "at most one more file, at most
-      // perCall.bytes more bytes from this exact read" — the 64 KiB
-      // per-file data bound is enforced again, never dropped (issue
-      // #115 fix round).
-      const counters = readView.counters();
-      return readView.readFile(logicalPath, {
-        files: counters.filesRead + (perCall.files ?? 1),
-        bytes: counters.bytesRead + (perCall.bytes ?? 0),
-      });
+  // The compiler probes inputs repeatedly. Charge the staged immutable bytes
+  // once per logical file while enforcing provider-specific caps on cache hits.
+  const cache = new Map();
+  const budget = {files: Math.min(limits?.files ?? MAX_SCAN_FILES, MAX_SCAN_FILES),
+    bytes: Math.min(limits?.bytes ?? MAX_SCAN_SOURCE_BYTES, MAX_SCAN_SOURCE_BYTES)};
+  const total = inventory.files.reduce((sum, file) => sum + file.size, 0);
+  if (total > budget.bytes) {
+    const error = new RequestRefusal("scan-source-budget", "scan source byte limit exceeded");
+    error.bound = {found: total, limit: budget.bytes};
+    throw error;
+  }
+  if (inventory.files.length > budget.files) throw new RequestRefusal("scan-inventory-bound", "scan file count exceeded");
+  const readBytes = (path, perCall) => {
+    if (!cache.has(path)) cache.set(path, readView.readFile(path, budget));
+    const bytes = cache.get(path);
+    if (perCall && ((perCall.files ?? 1) < 1 || bytes.length > perCall.bytes)) {
+      throw new RequestRefusal("read-denied", "per-file limit exceeded");
     }
-    return readView.readFile(logicalPath, {
-      files: limits?.files ?? MAX_SCAN_FILES,
-      bytes: limits?.bytes ?? MAX_SCAN_SOURCE_BYTES,
-    });
+    return bytes;
   };
   const manifest = buildInputManifest(inventory, readBytes);
   const diagnostics = [];
@@ -1624,10 +1630,10 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   // Recorded evidence of the analysis configuration (issue #44 fix F-2):
   // tests and hosts can prove the parsed tsconfig options reached the Program.
   programOptions = options;
-  const configured = new Set(rootNames.map((name) => name.toLowerCase()));
+  const configured = new Set(rootNames);
   for (const file of manifest.sourceFiles) {
     const hostName = `/lekalo/project/${file.path}`;
-    if (!configured.has(hostName.toLowerCase()) && !configured.has(file.path.toLowerCase())) {
+    if (!configured.has(hostName) && !configured.has(file.path)) {
       rootNames.push(hostName);
     }
   }
@@ -1833,6 +1839,21 @@ export {
  * package-scoped qualified name; every confidence is honest and
  * uncertainty in the index never becomes a fabricated success.
  */
+function scanDiagnostics(index) {
+  const rows = [
+    ...index.anyUncertainty.filter(row => row.kind !== "any-surface").map(row => ({
+      ...row, reason: ({"unresolved-import": "scan-unresolved-import",
+        "reference-evidence-overflow": "scan-reference-budget"})[row.kind] ?? "scan-uncertain-symbol",
+    })),
+    ...index.diagnostics.filter(row => row.severity === "error").map(row => ({
+      ...row, reason: ["2307", "2882"].includes(row.code) ? "scan-unresolved-import" : "scan-compiler-error",
+    })),
+  ];
+  rows.sort((a, b) => Number(b.reason === "scan-unresolved-import") - Number(a.reason === "scan-unresolved-import")
+    || utf8Compare(a.path ?? "", b.path ?? "") || (a.line ?? 0) - (b.line ?? 0));
+  return rows.length ? rows.slice(0, 8) : [{reason: "scan-uncertain-symbol"}];
+}
+
 export function scanOperation(context) {
   const { operation, profile, readView, cancellation, limits } = context;
   if (operation !== "scan") {
@@ -1856,14 +1877,14 @@ export function scanOperation(context) {
     }
     return {
       state: "failed",
-      diagnostics: [{ reason: String(error?.code ?? "scan-failed").slice(0, 64) }],
+      diagnostics: [{ reason: String(error?.code ?? "scan-failed").slice(0, 64), bound: error?.bound }],
     };
   }
   if (cancellation?.cancelled) {
     return { state: "failed", diagnostics: [{ reason: "cancelled" }] };
   }
   if (index.state !== "complete") {
-    return { state: "partial", diagnostics: [{ reason: "scan-incomplete" }] };
+    return { state: "partial", diagnostics: scanDiagnostics(index) };
   }
   if (["0.9.0", "0.9.1"].includes(context.request?.protocol_version)
     && (index.symbols.some((symbol) => symbol.memberOf !== null) || index.routes.length > 0)) {
@@ -1872,10 +1893,19 @@ export function scanOperation(context) {
     // projection complete after dropping known unrepresentable facts.
     return { state: "partial", diagnostics: [{ reason: "public-scan-surface-unrepresentable" }] };
   }
-  const nativeScan = ["1.1.0", "1.3.0"].includes(context.request?.protocol_version);
+  const nativeScan = ["1.1.0", "1.3.0", "1.3.1"].includes(context.request?.protocol_version);
   const nativeSymbols = nativeScan ? nativeInventory(index) : [];
   if (nativeScan && (index.routes.length > 0 || !validNativeSymbols(nativeSymbols, p => typeof p === "string" && p.length <= 512 && !p.startsWith("/") && !p.includes("\\") && !p.split("/").some(s => !s || s === "." || s === "..")))) {
     return {state:"partial", diagnostics:[{reason:"native-inventory-unrepresentable"}]};
+  }
+  const nativeRoots = groupNativeRoots(nativeSymbols);
+  const filesByPath = new Map(index.inputManifest.files.map(file => [file.path, file]));
+  const referencesByModule = new Map();
+  for (const row of index.references) {
+    if (!referencesByModule.has(row.from)) referencesByModule.set(row.from, []);
+    referencesByModule.get(row.from).push({
+      target: moduleSemanticAnchor(row.to, index), role: row.role, confidence: row.confidence,
+    });
   }
   const entries = [];
   // Issue #47 (plan S8): native tests claiming a scenario identity via
@@ -1900,7 +1930,8 @@ export function scanOperation(context) {
     if (symbol.memberOf !== null) continue; // members ride their owner
     // The closed evidence slot holds eight rows. Losing further rows
     // cannot qualify as a complete public scan.
-    if (index.references.filter((row) => row.from === symbol.module).length > (nativeScan ? 256 : 8)) {
+    const references = referencesByModule.get(symbol.module) ?? [];
+    if (references.length > (nativeScan ? 256 : 8)) {
       index.anyUncertainty.push({path: symbol.module, kind: "reference-evidence-overflow", detail: "wire-reference-bound", line: symbol.line});
     }
     const detail = {
@@ -1921,18 +1952,17 @@ export function scanOperation(context) {
         detail.t = `${symbol.module}#${ids.map((id) => `lekalo:${id}`).join(",")}`;
       }
     }
-    const evidence = buildEntryEvidence(symbol, index) ?? {};
+    const evidence = {};
+    if (symbol.signature !== null) evidence.signature = symbol.signature;
+    if (nativeScan || references.length) evidence.references = nativeScan ? references : references.slice(0, 8);
     if (nativeScan) {
-      const members = ownedNativeSymbols(nativeSymbols, symbol.native);
+      const members = nativeRoots.get(symbol.native) ?? [];
       if (members.length > 256) return {state:"partial",diagnostics:[{reason:"native-inventory-bound"}]};
       evidence.native_symbols = members;
-      // The successor retains every bounded outbound module reference.
-      evidence.references = index.references.filter(r=>r.from===symbol.module).map(r=>({
-        target:moduleSemanticAnchor(r.to,index),role:r.role,confidence:r.confidence,
-      }));
+
     }
     if (nativeScan || ["0.9.0", "0.9.1"].includes(context.request?.protocol_version)) {
-      const source = index.inputManifest.files.find((file) => file.path === symbol.module);
+      const source = filesByPath.get(symbol.module);
       if (source) evidence.source_digest = `sha256:${source.digest}`;
     }
     entries.push({
@@ -2003,10 +2033,7 @@ export function scanOperation(context) {
   if (index.anyUncertainty.some(r=>!nativeScan||r.kind!=="any-surface") || errorCount > 0) {
     return {
       state: "partial",
-      diagnostics: [{
-        reason: "uncertainty-present",
-        detail: "uncertainty=" + index.anyUncertainty.length + " errors=" + errorCount,
-      }],
+      diagnostics: scanDiagnostics(index),
       evidence: internalEvidence,
     };
   }
@@ -2108,24 +2135,6 @@ function semanticProposalFor(symbol, index) {
     .map((part) => part)
     .join(".");
   return scope + "." + name;
-}
-
-/** Typed evidence rows of one symbol entry (signature + references). */
-function buildEntryEvidence(symbol, index) {
-  const references = index.references
-    .filter((row) => row.from === symbol.module)
-    .slice(0, 8)
-    .map((row) => ({
-      // The wire evidence target must be a semantic id (no slashes): a
-      // module edge target is the module's own stable semantic anchor.
-      target: moduleSemanticAnchor(row.to, index),
-      role: row.role,
-      confidence: row.confidence,
-    }));
-  const evidence = {};
-  if (symbol.signature !== null) evidence.signature = symbol.signature;
-  if (references.length > 0) evidence.references = references;
-  return Object.keys(evidence).length > 0 ? evidence : undefined;
 }
 
 /**

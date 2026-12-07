@@ -137,7 +137,11 @@ fn the_scanner_negotiates_the_current_protocol_and_declares_the_capability() {
     let described = client
         .describe(&command, &sandbox.dir)
         .expect("the scanner handshake must succeed");
-    assert_eq!(described.negotiated_version, "1.3.0");
+    assert_eq!(
+        described.negotiated_version,
+        lekalo_core::target_protocol::version::negotiate(&["1.3.0".into(), "1.3.1".into()])
+            .unwrap()
+    );
     assert_eq!(
         described.capabilities.adapter.id,
         "lekalo-target-node-typescript"

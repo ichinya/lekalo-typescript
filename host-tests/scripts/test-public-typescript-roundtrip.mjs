@@ -16,7 +16,8 @@ const require=createRequire((process.env.LEKALO_AJV_NODE_PATH??repo)+'/');
 assert.equal(require('ajv/package.json').version,'8.20.0');
 const Ajv=require('ajv/dist/2020').default;
 const schema=version=>new Ajv({strict:true,allErrors:true}).compile(JSON.parse(readFileSync(join(repo,'contracts/observed-index.schema.v'+version+'.json'),'utf8')));
-const nativeIndex=schema('1.1.0'),oldIndex=schema('0.2.16');
+const nativeVersion = existsSync(join(repo,'contracts/target-protocol.schema.v1.3.1.json')) ? '1.3.1' : '1.1.0';
+const nativeIndex=schema(nativeVersion),oldIndex=schema('0.2.16');
 function checkIndex(index){assert.ok(nativeIndex(index),JSON.stringify(nativeIndex.errors));assert.equal(oldIndex(index),false,'new fields require their exact successor contract');}
 const root=mkdtempSync(join(tmpdir(),'lekalo-native-roundtrip-')),receipts=[];
 assert.ok(existsSync(binary),'build the checkout CLI first');
@@ -40,7 +41,7 @@ try {
   const first=scan();assert.equal(first.symbols,14);
   const initial=JSON.parse(readFileSync(indexPath,'utf8'));
   checkIndex(initial);
-  assert.equal(initial.schema_version,'lekalo/observed-index/v1.1.0');
+  assert.equal(initial.schema_version,'lekalo/observed-index/v'+nativeVersion);
   assert.equal(initial.native_symbols.length,38);
   assert.equal(initial.native_symbols.filter(s=>s.member_of).length,24);
   assert.ok(initial.native_uncertainty.length>0,'unknown type evidence must remain explicit');

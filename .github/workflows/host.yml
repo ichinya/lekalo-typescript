@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: ae5cc82e8d70aa7a343e4c9c7beb88de0f573ab7
       - name: Provision pinned external integration packages
         run: node scripts/external-tool.mjs --provision
       - name: Use physical temporary paths for synthetic project fixtures
@@ -125,6 +125,9 @@ jobs:
           node scripts/test-public-typescript-scan.mjs
           node scripts/gen-native-symbols-protocol.mjs --check
           node scripts/test-public-typescript-roundtrip.mjs
+      - name: Verify profile-scoped mixed-case TypeScript and JSX
+        timeout-minutes: 10
+        run: LEKALO_OBSERVED_TEST_BIN="$LEKALO_BIN" node --test tests/external/lekalo-typescript/adapters/node-typescript/test/observed-project.test.mjs
       - name: Run the brownfield TypeScript pilot gate (issue #118)
         # The observed-mode pilot path end to end over the committed
         # synthetic consumer fixture: adopt dry-run purity, scan +
@@ -237,7 +240,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: ae5cc82e8d70aa7a343e4c9c7beb88de0f573ab7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'

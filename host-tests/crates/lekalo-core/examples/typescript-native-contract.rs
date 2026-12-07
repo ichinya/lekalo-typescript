@@ -46,7 +46,9 @@ fn main() {
         Err(TargetFailure::TransportFailed {
             detail: "request-size",
         }) => ("request-size", None),
-        Err(TargetFailure::TransportFailed { detail: "spawn" }) => ("peer-failure", None),
+        Err(TargetFailure::TransportFailed {
+            detail: "spawn" | "compiler-exited",
+        }) => ("peer-failure", None),
         Err(TargetFailure::ResponseInvalid {
             detail: lekalo_core::target_protocol::wire::ResponseInvalidity::Evidence,
         }) => ("provenance-refused", None),
