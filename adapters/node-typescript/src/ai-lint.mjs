@@ -7,15 +7,15 @@ function order(v) { if (Array.isArray(v)) return v.map(order); if (v && typeof v
 const hash = v => 'sha256:' + createHash('sha256').update(canon(v)).digest('hex');
 const digest = bytes => 'sha256:' + createHash('sha256').update(bytes).digest('hex');
 const rules = ['ambiguity.implicit-target-defaults','ambiguity.multiple-resolutions','ambiguity.scattered-state-writes','hidden.convention-only-path','hidden.dispatch-without-binding','hidden.observer-write','hidden.path-without-trace-owner','hidden.reflective-call','hidden.string-reference','hidden.undeclared-effect','indirection.depth-exceeded'];
-export function validateLintRequest(request) {
+export function validateLintRequest(request, validPath) {
   const l = request.lint_request;
   if ((request.operation === 'lint') !== (l !== undefined)) throw new Error('lint-request-pairing');
   if (!l) return;
-  if (!['0.6.4','0.9.0','0.9.1','1.1.0','1.3.0','1.3.1'].includes(request.protocol_version) || !request.target || ['dry_run','plan_id','native_request','ir_path','profile','profile_digest','profile_capabilities'].some(k => request[k] !== undefined)) throw new Error('lint-request-version-members');
+  if (!['0.6.4','0.9.0','0.9.1','1.1.0','1.3.1'].includes(request.protocol_version) || !request.target || ['dry_run','plan_id','native_request','ir_path','profile','profile_digest','profile_capabilities'].some(k => request[k] !== undefined)) throw new Error('lint-request-version-members');
   if (!l || Object.keys(l).sort().join() !== 'bindings,files,pins,scope' || !Array.isArray(l.scope) || !l.scope.length || l.scope.length > 10000 || !Array.isArray(l.files) || l.files.length > 4096 || !Array.isArray(l.bindings) || l.bindings.length > 10000) throw new Error('lint-request-shape');
   const token = s => typeof s === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:/#@\\-]{0,255}$/.test(s);
   const sha = s => typeof s === 'string' && /^sha256:[a-f0-9]{64}$/.test(s);
-  if (l.scope.some((s,i) => !token(s) || i > 0 && l.scope[i-1] >= s) || l.files.some((s,i) => !/^[a-z0-9._/-]{1,512}$/.test(s) || s.split('/').some(p => !p || p === '.' || p === '..') || i > 0 && l.files[i-1] >= s)) throw new Error('lint-request-order-path');
+  if (l.scope.some((s,i) => !token(s) || i > 0 && l.scope[i-1] >= s) || l.files.some((s,i) => !validPath(s) || i > 0 && l.files[i-1] >= s)) throw new Error('lint-request-order-path');
   if (Object.keys(l.pins).sort().join() !== 'capabilities,ir,model,observed,profile,revision') throw new Error('lint-request-pins');
   for (const [key,p] of Object.entries(l.pins)) {
     if (!p || !['known','unknown','withheld','unsupported'].includes(p.state) || Object.keys(p).sort().join() !== (p.state === 'known' ? 'state,value' : 'state') || p.state === 'known' && !(key === 'revision' ? token(p.value) : sha(p.value)) || ['model','ir'].includes(key) && p.state !== 'known') throw new Error('lint-request-pin');
@@ -125,5 +125,6 @@ function collectAiLintImpl(request, ts, readView, artifactDigest, adapterVersion
   const boundedLocations = locationLimited ? locations.filter(location => retained.has(location.id)) : locations;
   const limit = locationLimited ? ['document-location-limit'] : [];
   const supported = new Set(['hidden.observer-write','hidden.reflective-call','hidden.string-reference','ambiguity.scattered-state-writes']);
-  return { schemaVersion: 'lekalo/ai-lint-evidence/v0.6.4', identity: 'dev.lekalo.ai-lint-evidence@0.6.4', target: request.target, scope: l.scope, producer: { id: 'lekalo-target-node-typescript', version: adapterVersion, artifactDigest, tool: 'node-static', compiler: known('typescript/' + ts.version), framework: known('node-events/v1'), recipe: 'ai-readability/1' }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ['static-files-only','no-application-execution','external-module-resolution-unsupported',...limit], coverage: rules.flatMap(rule => l.scope.map(scope => ({ rule,target:request.target,scope,state:supported.has(rule) && files.size ? 'partial' : 'unsupported',eligible:unknown(),examined:known(calls.length),limitations:supported.has(rule)?['bounded-static-files',...limit]:['detector-unsupported'] }))) };
+  const version = request.protocol_version === '1.3.1' && sources.some(source => /[A-Z]/.test(source.path)) ? '1.3.2' : '0.6.4';
+  return { schemaVersion: 'lekalo/ai-lint-evidence/v' + version, identity: 'dev.lekalo.ai-lint-evidence@' + version, target: request.target, scope: l.scope, producer: { id: 'lekalo-target-node-typescript', version: adapterVersion, artifactDigest, tool: 'node-static', compiler: known('typescript/' + ts.version), framework: known('node-events/v1'), recipe: 'ai-readability/1' }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ['static-files-only','no-application-execution','external-module-resolution-unsupported',...limit], coverage: rules.flatMap(rule => l.scope.map(scope => ({ rule,target:request.target,scope,state:supported.has(rule) && files.size ? 'partial' : 'unsupported',eligible:unknown(),examined:known(calls.length),limitations:supported.has(rule)?['bounded-static-files',...limit]:['detector-unsupported'] }))) };
 }

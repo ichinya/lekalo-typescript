@@ -3,6 +3,7 @@
 import * as native from './compiler-client.mjs';
 import {posix} from 'node:path';
 
+const checkerOwners = new WeakMap();
 const logical = name => String(name).replaceAll('\\', '/').replace(/^[a-z]:\/(?=lekalo\/)/i, '/');
 const absolute = name => logical(name).startsWith('/') ? logical(name) : `/lekalo/project/${logical(name)}`;
 let hostSession = null;
@@ -133,8 +134,7 @@ export function createCompiler(apiFactory = options => {
       const config = absolute(configName ?? `${directory}/tsconfig.json`);
       overlay.set(key(config), JSON.stringify({...raw, compilerOptions: {...raw.compilerOptions, ...overrides}}));
       const parsed = client().parseConfigFile(config);
-      // Numeric native options can be merged across configs, but relative
-      // path mappings retain the declaring config's base directory.
+      // Relative path mappings retain the declaring config's base directory.
       if (parsed.options.paths) {
         const base = parsed.options.pathsBasePath ? logical(parsed.options.pathsBasePath)
           : posix.dirname(logical(parsed.options.configFilePath ?? config));
@@ -228,13 +228,47 @@ function legacyChecker(project, logical) {
       if (property === 'isIntersection') return () => raw.isIntersectionType();
       if (property === 'isStringLiteral') return () => raw.isStringLiteralType();
       if (property === 'isNumberLiteral') return () => raw.isNumberLiteralType();
-      if (property === 'getDocumentationComment') return checker => [{text: raw.getDocumentationComment(unwrap(checker))}];
+      if (property === 'getDocumentationComment') return () => [{text: raw.getDocumentationComment(project.checker)}];
       const result = Reflect.get(raw, property, raw);
       return typeof result === 'function' ? (...args) => wrap(result.apply(raw, args.map(unwrap))) : wrap(result);
     }});
-    proxies.set(value, proxy); originals.set(proxy, value); return proxy;
+    proxies.set(value, proxy); originals.set(proxy, value);
+    if (value !== project.checker) checkerOwners.set(proxy, checker);
+    return proxy;
   };
-  return wrap(project.checker);
+  const checker = wrap(project.checker);
+  return checker;
+}
+
+/** Join file enumeration for cross-package extractors. Every compiler query
+ * still goes to the snapshot that produced its syntax node or semantic handle. */
+export function workspaceProgram(projects) {
+  if (projects.length === 1) return projects[0].program;
+  const files = new Map(), owners = new WeakMap();
+  for (const {program, roots} of projects) {
+    for (const file of program.getSourceFiles()) {
+      if (!owners.has(file)) owners.set(file, program);
+      const previous = files.get(file.fileName);
+      const direct = roots.has(file.fileName);
+      if (!previous || direct && !previous.direct) files.set(file.fileName, {file, direct, program});
+    }
+  }
+  // TS can share identical syntax trees across snapshots. For a shared tree,
+  // prefer the project that explicitly includes the file as a compilation root.
+  for (const {file, program} of files.values()) owners.set(file, program);
+  const owner = node => owners.get(node.getSourceFile());
+  const checker = new Proxy({}, {get(_, method) {
+    return (value, ...args) => {
+      const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
+      return delegate[method](value, ...args);
+    };
+  }});
+  return {
+    getSourceFiles: () => Array.from(files.values(), row => row.file),
+    getTypeChecker: () => checker,
+    getResolvedModuleFromModuleSpecifier: node => owner(node).getResolvedModuleFromModuleSpecifier(node),
+    getResolvedModule: (file, name) => owners.get(file).getResolvedModule(file, name),
+  };
 }
 
 /** JSONC parser over the pinned TS7 scanner. No evaluation, regex comment
