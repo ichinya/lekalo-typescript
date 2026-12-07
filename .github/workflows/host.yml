@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 13aa11b11d4c4b5c52b7cfd5142a403b9945222c
+          host: 0a82594ed12878d755cc4b2e96eae5278225fd6a
       - name: Provision pinned external integration packages
         run: node scripts/external-tool.mjs --provision
       - name: Use physical temporary paths for synthetic project fixtures
@@ -237,7 +237,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 13aa11b11d4c4b5c52b7cfd5142a403b9945222c
+          host: 0a82594ed12878d755cc4b2e96eae5278225fd6a
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
