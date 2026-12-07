@@ -17,6 +17,7 @@
     "runtime/tree-sitter-typescript.wasm",
     "runtime/tree-sitter-tsx.wasm",
     "runtime/http.cjs",
-    "runtime/factories.cjs"
+    "runtime/factories.cjs",
+    "runtime/managed-render.cjs"
   ]
 }
