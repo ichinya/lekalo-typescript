@@ -76,7 +76,7 @@ export const PROTOCOL_TOKEN = "lekalo.target/v1";
 /** The sole protocol version this kernel speaks (the current contract). */
 export const VERSION = "0.3.2";
 /** The closed supported-version set: exact membership, never ranges. */
-export const SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"]);
+export const SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"]);
 /** The adapter identity token. */
 export const ADAPTER_ID = "lekalo-target-node-typescript";
 /** The adapter release version (the reserved product version). */
@@ -1259,7 +1259,7 @@ export function describeCapabilities(profile = null, extensions = []) {
       version: ADAPTER_VERSION,
       digest: entryDigest(),
     },
-    protocol_versions: SUPPORTED_VERSIONS.filter(version => !["1.3.0", "1.3.1"].includes(version) || compilerRuntime !== null),
+    protocol_versions: SUPPORTED_VERSIONS.filter(version => !["1.3.1"].includes(version) || compilerRuntime !== null),
     operations: ["describe"],
     transports: ["stdin", "file"],
     targets: ["node-typescript"],
@@ -1363,7 +1363,7 @@ function buildEvidence(request, internal) {
     digest: entryDigest(),
   };
   const evidence = { adapter: identity };
-  if (['1.3.0','1.3.1'].includes(request.protocol_version) && compilerRuntime) {
+  if (['1.3.1'].includes(request.protocol_version) && compilerRuntime) {
     evidence.compiler_runtime = compilerRuntime;
   }
   if (hasOwn(request, "plan_id") && request.plan_id !== undefined) {
@@ -2167,10 +2167,10 @@ export function createKernel(options = {}) {
       }
       recordSink(sink, validatedRequest, outcome, profile);
       const response = projectOutcome(validatedRequest, outcome);
-      if (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.scan_profile_digest = `sha256:${createHash("sha256").update(canonicalJson(profile), "utf8").digest("hex")}`;
       }
-      if (["1.1.0", "1.3.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.native_uncertainty = outcome.evidence?.nativeUncertainty ?? [];
       }
       return { response, internal: outcome };
@@ -2406,7 +2406,7 @@ function projectResult(data, request) {
       return undefined;
     }
     return { native_plan: { digest: np.plan_digest, kind: np.kind,
-      ...(["0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) ? { plan: np } : {}) } };
+      ...(["0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) ? { plan: np } : {}) } };
   }
   if (!Array.isArray(data.entries)) {
     return undefined;
@@ -2424,7 +2424,7 @@ function projectResult(data, request) {
       || typeof entry.kind !== "string"
       || [...entry.kind].length > 128
       || (entry.detail !== undefined && (typeof entry.detail !== "string" || [...entry.detail].length >
-        (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128)))) {
+        (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128)))) {
       return undefined;
     }
     const projected = entry.detail === undefined
@@ -2437,7 +2437,7 @@ function projectResult(data, request) {
       }
       projected.evidence = evidence;
     }
-    if (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan") {
+    if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan") {
       if (!isSha256Digest(projected.evidence?.source_digest)) return undefined;
     } else if (projected.evidence?.source_digest !== undefined) return undefined;
     entries.push(projected);
@@ -2458,7 +2458,7 @@ function projectResult(data, request) {
  * Every other shape is refused.
  */
 function projectScanEntryEvidence(evidence, protocolVersion) {
-  const nativeScan = protocolVersion === "1.1.0" || ["1.3.0", "1.3.1"].includes(protocolVersion);
+  const nativeScan = protocolVersion === "1.1.0" || ["1.3.1"].includes(protocolVersion);
   if (typeof evidence !== "object" || evidence === null || Array.isArray(evidence)) {
     return undefined;
   }

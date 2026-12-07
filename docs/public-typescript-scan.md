@@ -3,7 +3,7 @@
 Status: **Implemented** for the explicit synthetic standalone/workspace
 subset below. Owner: adapter-host and Node evidence maintainers. [#150](https://github.com/ichinya/lekalo/issues/150).
 The cross-platform qualification gate is
-[`test-public-typescript-scan.mjs`](../scripts/test-public-typescript-scan.mjs),
+[`test-public-typescript-scan.mjs`](../host-tests/scripts/test-public-typescript-scan.mjs),
 run by CI on Windows, Linux and macOS. A missing or failing platform lane
 does not qualify that platform.
 
@@ -24,7 +24,7 @@ or network access are needed to scan this example. Scanning executes no
 project scripts or native gates.
 
 The authored sources and profiles are in
-[`tests/fixtures/public-typescript-scan`](../tests/fixtures/public-typescript-scan).
+[`tests/fixtures/public-typescript-scan`](../host-tests/tests/fixtures/public-typescript-scan).
 For an explicit local command/effect model without HTTP or storage, see
 [Domain and client workspace](domain-client-workspace.md).
 Copy either `standalone/` or `workspace/` into a disposable user project:
@@ -136,7 +136,7 @@ invent entity definitions, HTTP bindings or persistence mappings.
 ## Evidence and compatibility
 
 The historical adapter package `0.5.0` introduced the explicitly negotiated ordinary scan
-protocol [`0.9.0`](../contracts/target-protocol.schema.v0.9.0.json).
+protocol [`0.9.0`](https://github.com/ichinya/lekalo/blob/main/contracts/target-protocol.schema.v0.9.0.json).
 It retains the `0.8.0` wire surface, raises only scan detail capacity
 from 128 to 2048 Unicode code points, requires each accepted entry's exact
 `source_digest`, and requires the normalized trusted launch
@@ -160,8 +160,7 @@ and never count as the public positive lane.
 ## Native inventory and change review (1.1.0)
 
 The adapter negotiates target protocol `1.3.1` with a supporting host.
-Protocol `1.3.0` remains available for older hosts and preserves the
-native inventory introduced in `1.1.0`.
+The packaged compiler requires the supervised resource contract v1.3.1.
 Observed scan/index successors carry native declarations, per-candidate
 binding evidence and explicit type uncertainty. Published predecessor
 contracts retain their original bytes. An accepted native index cannot be
@@ -173,7 +172,7 @@ and member/value types. Upgrading the adapter can therefore require review
 of signatures previously absent or produced by policy `1`.
 
 The public planner regression is
-[`test-public-typescript-roundtrip.mjs`](../scripts/test-public-typescript-roundtrip.mjs).
+[`test-public-typescript-roundtrip.mjs`](../host-tests/scripts/test-public-typescript-roundtrip.mjs).
 It runs the actual CLI and matching production artifact, preserves source
 bytes during adoption, and checks 14 root bindings / 38 declarations,
 including 24 nested declarations. Its priority change checks native tests,

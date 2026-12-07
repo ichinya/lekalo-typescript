@@ -61,9 +61,9 @@ never executable imports.
 
 ## Provenance and compatibility
 
-The new [runtime contract](../contracts/compiler-runtime.schema.v1.3.0.json)
+The new [runtime contract](https://github.com/ichinya/lekalo/blob/main/contracts/compiler-runtime.schema.v1.3.1.json)
 pins entry, compiler and declaration bytes. Protocol
-[`1.3.0`](../contracts/target-protocol.schema.v1.3.0.json) adds the selected
+[`1.3.1`](https://github.com/ichinya/lekalo/blob/main/contracts/target-protocol.schema.v1.3.1.json) adds the selected
 compiler kind, version, platform, binary digest and standard-library digest.
 The host checks this provenance independently against the staged resources.
 Runtime-bundle responses require it; ordinary adapters can omit the additive
@@ -73,8 +73,7 @@ platform cannot reuse a previous proposal or binding confirmation unnoticed.
 
 The adapter's existing `digest` and lint `artifactDigest` continue to mean
 SHA-256 of the exact JS entry bytes. Native inventory keeps the bounded
-`1.1.0` shape. Frozen predecessor schemas, receipts and indexes keep their
-published bytes and meanings. A new scan does not infer or confirm business
+`1.1.0` shape. The host retires target protocol `1.3.0`. Its [archived schema](../contracts/target-protocol.schema.v1.3.0.json) documents historical payloads. A new scan does not infer or confirm business
 semantics automatically.
 
 The compatibility bridge resolves actual native API handles, ASTs, types,

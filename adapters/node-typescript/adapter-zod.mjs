@@ -336,7 +336,7 @@ import { dirname, isAbsolute, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 var PROTOCOL_TOKEN = "lekalo.target/v1";
 var VERSION = "0.3.2";
-var SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"]);
+var SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"]);
 var ADAPTER_ID = "lekalo-target-node-typescript";
 var ADAPTER_VERSION = "1.3.0";
 var MAX_REQUEST_BYTES = 1024 * 1024;
@@ -1317,7 +1317,7 @@ function describeCapabilities(profile = null, extensions = []) {
       version: ADAPTER_VERSION,
       digest: entryDigest()
     },
-    protocol_versions: SUPPORTED_VERSIONS.filter((version) => !["1.3.0", "1.3.1"].includes(version) || compilerRuntime !== null),
+    protocol_versions: SUPPORTED_VERSIONS.filter((version) => !["1.3.1"].includes(version) || compilerRuntime !== null),
     operations: ["describe"],
     transports: ["stdin", "file"],
     targets: ["node-typescript"],
@@ -1404,7 +1404,7 @@ function buildEvidence(request, internal) {
     digest: entryDigest()
   };
   const evidence = { adapter: identity };
-  if (["1.3.0", "1.3.1"].includes(request.protocol_version) && compilerRuntime) {
+  if (["1.3.1"].includes(request.protocol_version) && compilerRuntime) {
     evidence.compiler_runtime = compilerRuntime;
   }
   if (hasOwn(request, "plan_id") && request.plan_id !== void 0) {
@@ -2045,10 +2045,10 @@ function createKernel(options = {}) {
       }
       recordSink(sink, validatedRequest, outcome, profile);
       const response = projectOutcome(validatedRequest, outcome);
-      if (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.scan_profile_digest = `sha256:${createHash2("sha256").update(canonicalJson(profile), "utf8").digest("hex")}`;
       }
-      if (["1.1.0", "1.3.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.native_uncertainty = outcome.evidence?.nativeUncertainty ?? [];
       }
       return { response, internal: outcome };
@@ -2223,7 +2223,7 @@ function projectResult(data, request) {
     return { native_plan: {
       digest: np.plan_digest,
       kind: np.kind,
-      ...["0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) ? { plan: np } : {}
+      ...["0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) ? { plan: np } : {}
     } };
   }
   if (!Array.isArray(data.entries)) {
@@ -2234,7 +2234,7 @@ function projectResult(data, request) {
   }
   const entries = [];
   for (const entry of data.entries) {
-    if (typeof entry !== "object" || entry === null || !(request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath)(entry.path) || typeof entry.kind !== "string" || [...entry.kind].length > 128 || entry.detail !== void 0 && (typeof entry.detail !== "string" || [...entry.detail].length > (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128))) {
+    if (typeof entry !== "object" || entry === null || !(request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath)(entry.path) || typeof entry.kind !== "string" || [...entry.kind].length > 128 || entry.detail !== void 0 && (typeof entry.detail !== "string" || [...entry.detail].length > (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128))) {
       return void 0;
     }
     const projected = entry.detail === void 0 ? { path: entry.path, kind: entry.kind } : { path: entry.path, kind: entry.kind, detail: entry.detail };
@@ -2245,7 +2245,7 @@ function projectResult(data, request) {
       }
       projected.evidence = evidence;
     }
-    if (["0.9.0", "0.9.1", "1.1.0", "1.3.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan") {
+    if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan") {
       if (!isSha256Digest(projected.evidence?.source_digest)) return void 0;
     } else if (projected.evidence?.source_digest !== void 0) return void 0;
     entries.push(projected);
@@ -2257,7 +2257,7 @@ function projectResult(data, request) {
   return result;
 }
 function projectScanEntryEvidence(evidence, protocolVersion) {
-  const nativeScan = protocolVersion === "1.1.0" || ["1.3.0", "1.3.1"].includes(protocolVersion);
+  const nativeScan = protocolVersion === "1.1.0" || ["1.3.1"].includes(protocolVersion);
   if (typeof evidence !== "object" || evidence === null || Array.isArray(evidence)) {
     return void 0;
   }

@@ -245,6 +245,8 @@ jobs:
         with:
           node-version: 24.x
           package-manager-cache: false
+      - name: Provision the pinned integration fixtures
+        run: node scripts/external-tool.mjs --provision
       - name: Build the locked CLI and provision the exact schema validator
         run: |
           set -euo pipefail

@@ -18,7 +18,7 @@ export function configureAuthoringCompiler(adapter) {
   if (ts && !configured.has(ts)) {
     ts.__setApiFactoryForTests(options => new API({...options, tsserverPath: binary}));
     configured.add(ts);
-    adapter.__lekaloKernel.__setCompilerRuntime({schema_version: 'lekalo/compiler-runtime/v1.3.0', kind: 'typescript-native',
+    adapter.__lekaloKernel.__setCompilerRuntime({schema_version: 'lekalo/compiler-runtime/v1.3.1', kind: 'typescript-native',
       version: pins.typescript, platform: resource.platform, digest: `sha256:${resource.sha256}`, libraries_digest: `sha256:${pins.standardLibraries.sha256}`});
   }
   return adapter;

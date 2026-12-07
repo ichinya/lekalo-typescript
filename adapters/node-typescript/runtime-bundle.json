@@ -1,9 +1,15 @@
 {
-  "schema_version": "lekalo/compiler-runtime/v1.3.0",
+  "schema_version": "lekalo/compiler-runtime/v1.3.1",
+  "arguments": [
+    "--api",
+    "--cwd",
+    "/lekalo/project",
+    "--callbacks=readFile,fileExists,directoryExists,getAccessibleEntries,realpath"
+  ],
   "entry": {
     "path": "adapter.mjs",
-    "digest": "sha256:cc92ffad49323282f410c70c3a3daa658372a1a7bdc23d555ae68251d38dfc6a",
-    "bytes": 6177445
+    "digest": "sha256:39e0eb18cafda0e1fda1deb84715dd381a444a9ea7fbd7d90392fb677e4e457e",
+    "bytes": 6177355
   },
   "compilers": [
     {

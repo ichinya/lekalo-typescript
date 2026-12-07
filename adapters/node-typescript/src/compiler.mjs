@@ -14,7 +14,7 @@ export function configureCompilerSession(argv) {
   const value = JSON.parse(argv[positions[0] + 1]);
   const resource = native.compilerComponents.resources.find(row => row.platform === `${process.platform}-${process.arch}`);
   if (!resource || Object.keys(value).sort().join(',') !== 'digest,kind,libraries_digest,platform,schema_version,version'
-    || value.schema_version !== 'lekalo/compiler-runtime/v1.3.0' || value.kind !== 'typescript-native'
+    || value.schema_version !== 'lekalo/compiler-runtime/v1.3.1' || value.kind !== 'typescript-native'
     || value.version !== native.compilerComponents.typescript || value.platform !== resource.platform
     || value.digest !== `sha256:${resource.sha256}` || value.libraries_digest !== `sha256:${native.compilerComponents.standardLibraries.sha256}`) throw new Error('compiler session integrity');
   return hostSession = Object.freeze(value);

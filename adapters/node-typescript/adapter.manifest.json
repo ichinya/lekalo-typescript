@@ -28,7 +28,6 @@
       "0.9.0",
       "0.9.1",
       "1.1.0",
-      "1.3.0",
       "1.3.1"
     ],
     "irVersions": [
@@ -104,7 +103,7 @@
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:0050faac276ace9d2cbdb1ec8d059928317dd29aa0b5d07d7c0ea5c18ac0f38f"
+        "digest": "sha256:bac9b6384dacfed2a7b9f07c277344f0825f10a574515e91a7086d63e35a03f8"
       }
     ]
   },
@@ -116,17 +115,17 @@
     "windows-x64"
   ],
   "integrity": {
-    "packageDigest": "sha256:ec6983836dd51acbaff1d94a794d9e2619a06e5c02d9de95a2444bfa8334403e",
+    "packageDigest": "sha256:38f7b838cf3734796448be81244ed74da85c3cb96408373dc85a06754058db58",
     "files": [
       {
         "path": "adapter.mjs",
-        "digest": "sha256:cc92ffad49323282f410c70c3a3daa658372a1a7bdc23d555ae68251d38dfc6a",
-        "bytes": 6177445
+        "digest": "sha256:39e0eb18cafda0e1fda1deb84715dd381a444a9ea7fbd7d90392fb677e4e457e",
+        "bytes": 6177355
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:0050faac276ace9d2cbdb1ec8d059928317dd29aa0b5d07d7c0ea5c18ac0f38f",
-        "bytes": 21359
+        "digest": "sha256:bac9b6384dacfed2a7b9f07c277344f0825f10a574515e91a7086d63e35a03f8",
+        "bytes": 21514
       },
       {
         "path": "typescript-native-notices.txt",

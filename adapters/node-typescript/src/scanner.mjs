@@ -1893,7 +1893,7 @@ export function scanOperation(context) {
     // projection complete after dropping known unrepresentable facts.
     return { state: "partial", diagnostics: [{ reason: "public-scan-surface-unrepresentable" }] };
   }
-  const nativeScan = ["1.1.0", "1.3.0", "1.3.1"].includes(context.request?.protocol_version);
+  const nativeScan = ["1.1.0", "1.3.1"].includes(context.request?.protocol_version);
   const nativeSymbols = nativeScan ? nativeInventory(index) : [];
   if (nativeScan && (index.routes.length > 0 || !validNativeSymbols(nativeSymbols, p => typeof p === "string" && p.length <= 512 && !p.startsWith("/") && !p.includes("\\") && !p.split("/").some(s => !s || s === "." || s === "..")))) {
     return {state:"partial", diagnostics:[{reason:"native-inventory-unrepresentable"}]};

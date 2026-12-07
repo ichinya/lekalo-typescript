@@ -198,7 +198,7 @@ fn the_committed_adapter_manifest_parses() {
     // digest independently verified by test-adapter-manifest-golden.
     assert_eq!(
         document.package_digest().as_str(),
-        "sha256:781c998fd29f9efdab3e7443ff3d564a30fc07ab178f174268029fa2ee53019e"
+        "sha256:38f7b838cf3734796448be81244ed74da85c3cb96408373dc85a06754058db58"
     );
 }
 
