@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ichinya/lekalo
-          ref: 0a82594ed12878d755cc4b2e96eae5278225fd6a
+          ref: b006662f073bc30e85b6c1e2938d8605ffa2019e
           path: .ci/scan-host
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -61,14 +61,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/package-contract@727243fd12b0eb52409ddb41d8bbbfa143098191
         with:
-          host: 0a82594ed12878d755cc4b2e96eae5278225fd6a
+          host: b006662f073bc30e85b6c1e2938d8605ffa2019e
 
   expression-parity:
     runs-on: ubuntu-latest
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 0a82594ed12878d755cc4b2e96eae5278225fd6a
+          host: b006662f073bc30e85b6c1e2938d8605ffa2019e
       - uses: dtolnay/rust-toolchain@stable
       - run: node scripts/external-tool.mjs --provision
       - run: node scripts/external-tool.mjs --build-services
