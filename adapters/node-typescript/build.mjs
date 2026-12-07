@@ -418,7 +418,8 @@ const check = process.argv.slice(2).includes("--check");
 const artifact = await buildArtifact();
 const digest = "sha256:" + createHash("sha256").update(artifact, "utf8").digest("hex");
 const pins = verifiedCompilerSources().pins;
-const runtimeBundle = JSON.stringify({schema_version: 'lekalo/compiler-runtime/v1.3.0',
+const runtimeBundle = JSON.stringify({schema_version: 'lekalo/compiler-runtime/v1.3.1',
+  arguments: ['--api','--cwd','/lekalo/project','--callbacks=readFile,fileExists,directoryExists,getAccessibleEntries,realpath'],
   entry: {path: 'adapter.mjs', digest, bytes: Buffer.byteLength(artifact)},
   compilers: pins.resources.map(row => ({kind: 'typescript-native', version: pins.typescript, platform: row.platform,
     resource: {path: `runtime/${row.platform}/${row.file.split('/').at(-1)}`, digest: `sha256:${row.sha256}`, bytes: row.bytes}})),

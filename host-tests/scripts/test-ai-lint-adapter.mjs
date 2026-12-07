@@ -18,6 +18,7 @@ function raw(project,args) {
 function refusal(env,args,id,status='invalid') { const r=run(env.project,args,status);assert.ok(r.envelope.diagnostics.some(d=>d.id===id),JSON.stringify(r.envelope));return r; }
 
 const env = environment();
+const hostVersion = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/\[workspace.package\][\s\S]*?version = "([^"]+)"/)[1];
 const update = process.argv.includes('--update');
 try {
   const protocol=ajv.compile(read('contracts/target-protocol.schema.v0.6.4.json')),frozen=ajv.compile(read('contracts/target-protocol.schema.v0.3.2.json'));
@@ -35,7 +36,7 @@ try {
   assert.ok(live.findings.some(f=>f.ruleId==='hidden.reflective-call'));assert.equal(live.summary.verifiedEffects,0);
   // Compiler/runtime pins are part of custody, so golden producer receipts are
   // schema vectors; live receipts are always regenerated and admitted above.
-  const snapshot=clone(e);snapshot.producer.compiler=known('typescript/7.0.2');golden(`adapter-${target}`,snapshot,update);
+  const snapshot=clone(e);snapshot.producer.compiler=known('typescript/7.0.2');golden(`adapter-${target}.product-${hostVersion}`,snapshot,update);
   const duplicateBinding=clone(request);duplicateBinding.lint_request.bindings.push({...duplicateBinding.lint_request.bindings[0],symbol:'planner.edit_task_cmd'});assert.notEqual(call(duplicateBinding).status,0,'ambiguous native join is refused');
   const old=clone(request);old.protocol_version='0.3.2';assert.notEqual(call(old).status,0);
   const extra=clone(request);extra.lint_request.extra=true;assert.notEqual(call(extra).status,0);
@@ -59,6 +60,23 @@ try {
   const selected=raw(env.project,['ai-lint','--symbol','planner.focus_task',...env.args,'--scan-target',target,'--source-file',path]);assert.equal(selected.child.status,0,JSON.stringify(selected.envelope));assert.ok(selected.envelope.report.findings.some(f=>f.ruleId==='hidden.observer-write'&&f.semanticSymbol.value==='planner.focus_task'),target+' single-symbol scope retains entity mapping');
   assert.deepEqual(readFileSync(indexPath),beforeIndex,'lint retains observed index');assert.deepEqual(readFileSync(join(env.project,path)),beforeSource,'lint retains source');
   unlinkSync(indexPath);
+  // The installed collector must retain a confirmed binding through a case-preserving scan.
+  const mixedPath = 'src/Service.ts';
+  writeFileSync(join(env.project, mixedPath), bytes);
+  const mixed = {...observed, schemaVersion: 'lekalo/observed-scan/v1.3.1',
+    nativeSymbols: [], bindingEvidence: [], nativeUncertainty: [],
+    symbols: observed.symbols.map(symbol => ({...symbol, location: {...symbol.location, path: mixedPath},
+      stableKey: mixedPath + symbol.stableKey.slice(path.length)}))};
+  const mixedUpdate = raw(env.project, ['observe', 'update', '--scan', env.file('observed-mixed.json', mixed)]);
+  assert.equal(mixedUpdate.child.status, 0, JSON.stringify(mixedUpdate.envelope));
+  for (const {id} of mixed.symbols) {
+    const confirmation = raw(env.project, ['observe', 'confirm', id]);
+    assert.equal(confirmation.child.status, 0, JSON.stringify(confirmation.envelope));
+  }
+  const caseReport = run(env.project, [...env.args, '--scan-target', target, '--source-file', mixedPath, '--spans']).report;
+  assert.ok(caseReport.findings.some(f => f.ruleId === 'hidden.observer-write' && f.semanticSymbol.value === 'planner.focus_task'));
+  unlinkSync(indexPath);
+  unlinkSync(join(env.project, mixedPath));
   // R1: exactly 32/33 detector locations, through both admission paths.
   try {for(const count of [32,33]) {
     const text=Array.from({length:count},(_,i)=>`export function case${i}(obj: any, key: string) { obj[key](); }`).join('\n')+'\n';

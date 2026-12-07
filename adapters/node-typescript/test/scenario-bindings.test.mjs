@@ -376,11 +376,8 @@ test("claims without a top-level-symbol carrier surface as uncertainty (review R
       limits: undefined,
     });
     assert.equal(outcome.state, "partial", JSON.stringify(outcome.diagnostics ?? null));
-    assert.match(
-      outcome.diagnostics[0].detail,
-      /uncertainty=1/,
-      JSON.stringify(outcome.diagnostics),
-    );
+    assert.equal(outcome.diagnostics[0].kind, "test-binding-carrier-absent");
+    assert.equal(outcome.diagnostics[0].path, "src/carrierless.test.ts");
   } finally {
     dispose(root);
   }

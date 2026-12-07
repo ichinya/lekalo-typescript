@@ -17,23 +17,23 @@ const require = createRequire((process.env.LEKALO_AJV_NODE_PATH ?? repo) + '/');
 assert.equal(require('ajv/package.json').version, '8.20.0');
 const Ajv = require('ajv/dist/2020').default;
 const schema = name => new Ajv({strict: true, allErrors: true}).compile(JSON.parse(readFileSync(join(repo, 'contracts', name))));
-const validate = schema('compiler-runtime.schema.v1.3.0.json');
-const protocol = schema('target-protocol.schema.v1.3.0.json');
+const validate = schema('compiler-runtime.schema.v1.3.1.json');
+const protocol = schema('target-protocol.schema.v1.3.1.json');
 const bundle = JSON.parse(readFileSync(join(root, 'runtime-bundle.json')));
 assert.ok(validate(bundle), JSON.stringify(validate.errors));
 const platform = `${process.platform}-${process.arch}`;
 const selected = bundle.compilers.find(row => row.platform === platform);
 assert.ok(selected, 'a qualified native compiler is required');
 const pins = JSON.parse(readFileSync(join(root, 'compiler-resources.json')));
-const identity = {id: 'runtime-schema-control', version: '1.3.0', digest: 'sha256:' + 'a'.repeat(64)};
-const response = {protocol: 'lekalo.target/v1', protocol_version: '1.3.0', operation: 'describe', request_id: 'req-' + 'b'.repeat(64),
-  status: 'ok', evidence: {adapter: identity}, capabilities: {adapter: identity, protocol_versions: ['1.3.0'],
+const identity = {id: 'runtime-schema-control', version: '1.3.1', digest: 'sha256:' + 'a'.repeat(64)};
+const response = {protocol: 'lekalo.target/v1', protocol_version: '1.3.1', operation: 'describe', request_id: 'req-' + 'b'.repeat(64),
+  status: 'ok', evidence: {adapter: identity}, capabilities: {adapter: identity, protocol_versions: ['1.3.1'],
     operations: ['describe'], transports: ['stdin'], read_scopes: [], write_scopes: [], progress: false}};
 assert.ok(protocol(response), JSON.stringify(protocol.errors)); // Ordinary adapters have no compiler component.
 response.evidence.compiler_runtime = {schema_version: bundle.schema_version, kind: selected.kind, version: selected.version,
   platform, digest: selected.resource.digest, libraries_digest: `sha256:${pins.standardLibraries.sha256}`};
 assert.ok(protocol(response), JSON.stringify(protocol.errors));
-for (const change of [value => delete value.digest, value => value.version = '6.0.0', value => value.platform = 'win32-arm64', value => value.libraries_digest = 'sha256:invalid']) {
+for (const change of [value => delete value.digest, value => value.version = '', value => value.platform = '../outside', value => value.libraries_digest = 'sha256:invalid']) {
   const mutated = structuredClone(response); change(mutated.evidence.compiler_runtime); assert.equal(protocol(mutated), false);
 }
 const predecessor = schema('target-protocol.schema.v1.1.0.json');
@@ -42,8 +42,8 @@ assert.equal(predecessor(oldResponse), false, 'runtime provenance must never ent
 delete oldResponse.evidence.compiler_runtime; assert.ok(predecessor(oldResponse), JSON.stringify(predecessor.errors));
 assert.ok(existsSync(binary), 'build --example typescript-native-contract first');
 assert.ok(existsSync(cli), 'build the checkout CLI first');
-for (const change of [value => value.compilers.pop(), value => value.compilers[0].platform = value.compilers[1].platform,
-  value => value.libraries.pop(), value => value.entry.path = '../entry.mjs', value => value.extra = true]) {
+for (const change of [value => value.compilers = [], value => value.arguments = ['x'.repeat(257)],
+  value => value.libraries[0].path = '../outside', value => value.entry.path = '../entry.mjs', value => value.extra = true]) {
   const mutated = structuredClone(bundle); change(mutated); assert.equal(validate(mutated), false, JSON.stringify(mutated.entry));
 }
 const work = mkdtempSync(join(tmpdir(), 'lekalo-ts7-runtime-'));
@@ -58,11 +58,11 @@ try {
   }
   const forged = `import fs from 'node:fs'; import {createHash} from 'node:crypto';
 const request=JSON.parse(fs.readFileSync(0,'utf8'));
-const adapter={id:'unattested-runtime',version:'1.3.0',digest:'sha256:'+createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).digest('hex')};
+const adapter={id:'unattested-runtime',version:'1.3.1',digest:'sha256:'+createHash('sha256').update(fs.readFileSync(new URL(import.meta.url))).digest('hex')};
 const evidence={adapter};
-if(request.protocol_version==='1.3.0')evidence.compiler_runtime=${JSON.stringify(response.evidence.compiler_runtime)};
+if(request.protocol_version==='1.3.1')evidence.compiler_runtime=${JSON.stringify(response.evidence.compiler_runtime)};
 process.stdout.write(JSON.stringify({protocol:request.protocol,protocol_version:request.protocol_version,operation:request.operation,request_id:request.request_id,status:'ok',evidence,
-capabilities:{adapter,protocol_versions:['0.3.2','1.3.0'],operations:['describe'],transports:['stdin'],read_scopes:[],write_scopes:[],progress:false}}));`;
+capabilities:{adapter,protocol_versions:['0.3.2','1.3.1'],operations:['describe'],transports:['stdin'],read_scopes:[],write_scopes:[],progress:false}}));`;
   writeFileSync(join(artifacts, 'forged.mjs'), forged);
   const run = (mode, entry, expected) => {
     const result = spawnSync(binary, [mode, process.execPath, entry], {cwd: work, encoding: 'utf8', timeout: 20000, windowsHide: true, maxBuffer: 1024 * 1024});
@@ -71,8 +71,12 @@ capabilities:{adapter,protocol_versions:['0.3.2','1.3.0'],operations:['describe'
     assert.ok(receipt.elapsed_ms < 12000, 'peer cleanup must finish within the host deadline'); return receipt;
   };
   const receipts = [run('describe', join(artifacts, 'adapter.mjs'), 'ok')];
-  assert.equal(receipts[0].version, '1.3.0');
+  assert.equal(receipts[0].version, '1.3.1');
   receipts.push(run('forged', join(artifacts, 'forged.mjs'), 'provenance-refused'));
+  // The retired peer replies to the initial probe with its own wire version.
+  const retired = join(artifacts, 'retired.mjs');
+  writeFileSync(retired, forged.replace('protocol_version:request.protocol_version', "protocol_version:'1.3.0'"));
+  receipts.push(run('retired', retired, 'protocol-refused'));
   // Missing/tampered transitive assets refuse during package admission, before
   // describe can start either code component.
   const packageCheck = () => spawnSync(cli, ['--json', 'adapter', 'install', `path:${artifacts}`, '--dry-run', '--project', '.'], {cwd: work, encoding: 'utf8', timeout: 20000, windowsHide: true});
@@ -98,8 +102,15 @@ capabilities:{adapter,protocol_versions:['0.3.2','1.3.0'],operations:['describe'
       writeFileSync(join(artifacts, selected.resource.path), bytes);
     }
     writeFileSync(join(artifacts, 'runtime-bundle.json'), JSON.stringify(document));
+    const manifestPath = join(artifacts, 'adapter.manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath));
+    for (const resource of manifest.integrity.files) {
+      const bytes = readFileSync(join(artifacts, resource.path));
+      resource.digest = hash(bytes); resource.bytes = bytes.length;
+    }
+    writeFileSync(manifestPath, JSON.stringify(manifest));
     receipts.push(run(mode, join(artifacts, 'adapter.mjs'), ({timeout: 'timeout', cancel: 'cancelled', 'cancel-before': 'cancelled', output: 'output-limit', request: 'request-size', peer: 'peer-failure'})[mode]));
   }
-  console.log(JSON.stringify({ok: true, gate: 'typescript-native-runtime', protocol: '1.3.0', platform, schemaRefusals: 5,
+  console.log(JSON.stringify({ok: true, gate: 'typescript-native-runtime', protocol: '1.3.1', platform, schemaRefusals: 5,
     tamperRefusals: 2, provenanceRefusals: 5, receipts}));
 } finally { rmSync(work, {recursive: true, force: true}); }

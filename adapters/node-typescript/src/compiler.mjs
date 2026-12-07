@@ -3,6 +3,7 @@
 import * as native from './compiler-client.mjs';
 import {posix} from 'node:path';
 
+const checkerOwners = new WeakMap();
 const logical = name => String(name).replaceAll('\\', '/').replace(/^[a-z]:\/(?=lekalo\/)/i, '/');
 const absolute = name => logical(name).startsWith('/') ? logical(name) : `/lekalo/project/${logical(name)}`;
 let hostSession = null;
@@ -14,7 +15,7 @@ export function configureCompilerSession(argv) {
   const value = JSON.parse(argv[positions[0] + 1]);
   const resource = native.compilerComponents.resources.find(row => row.platform === `${process.platform}-${process.arch}`);
   if (!resource || Object.keys(value).sort().join(',') !== 'digest,kind,libraries_digest,platform,schema_version,version'
-    || value.schema_version !== 'lekalo/compiler-runtime/v1.3.0' || value.kind !== 'typescript-native'
+    || value.schema_version !== 'lekalo/compiler-runtime/v1.3.1' || value.kind !== 'typescript-native'
     || value.version !== native.compilerComponents.typescript || value.platform !== resource.platform
     || value.digest !== `sha256:${resource.sha256}` || value.libraries_digest !== `sha256:${native.compilerComponents.standardLibraries.sha256}`) throw new Error('compiler session integrity');
   return hostSession = Object.freeze(value);
@@ -27,7 +28,7 @@ export function createCompiler(apiFactory = options => {
 }) {
   let api, host = null, sequence = 0;
   const overlay = new Map(), snapshots = [], sourceCache = new Map();
-  const key = name => absolute(name).toLowerCase();
+  const key = absolute;
   const fs = {
     readFile(name) {
       const path = logical(name), own = overlay.get(key(path));
@@ -133,8 +134,7 @@ export function createCompiler(apiFactory = options => {
       const config = absolute(configName ?? `${directory}/tsconfig.json`);
       overlay.set(key(config), JSON.stringify({...raw, compilerOptions: {...raw.compilerOptions, ...overrides}}));
       const parsed = client().parseConfigFile(config);
-      // Numeric native options can be merged across configs, but relative
-      // path mappings retain the declaring config's base directory.
+      // Relative path mappings retain the declaring config's base directory.
       if (parsed.options.paths) {
         const base = parsed.options.pathsBasePath ? logical(parsed.options.pathsBasePath)
           : posix.dirname(logical(parsed.options.configFilePath ?? config));
@@ -228,13 +228,68 @@ function legacyChecker(project, logical) {
       if (property === 'isIntersection') return () => raw.isIntersectionType();
       if (property === 'isStringLiteral') return () => raw.isStringLiteralType();
       if (property === 'isNumberLiteral') return () => raw.isNumberLiteralType();
-      if (property === 'getDocumentationComment') return checker => [{text: raw.getDocumentationComment(unwrap(checker))}];
+      if (property === 'getDocumentationComment') return () => [{text: raw.getDocumentationComment(project.checker)}];
       const result = Reflect.get(raw, property, raw);
       return typeof result === 'function' ? (...args) => wrap(result.apply(raw, args.map(unwrap))) : wrap(result);
     }});
-    proxies.set(value, proxy); originals.set(proxy, value); return proxy;
+    proxies.set(value, proxy); originals.set(proxy, value);
+    if (value !== project.checker) checkerOwners.set(proxy, checker);
+    return proxy;
   };
-  return wrap(project.checker);
+  const checker = wrap(project.checker);
+  return checker;
+}
+
+/** Join file enumeration for cross-package extractors. Every compiler query
+ * still goes to the snapshot that produced its syntax node or semantic handle. */
+export function workspaceProgram(projects) {
+  if (projects.length === 1) return projects[0].program;
+  const files = new Map(), owners = new WeakMap();
+  for (const {program, roots} of projects) {
+    for (const file of program.getSourceFiles()) {
+      if (!owners.has(file)) owners.set(file, program);
+      const previous = files.get(file.fileName);
+      const direct = roots.has(file.fileName);
+      if (!previous || direct && !previous.direct) files.set(file.fileName, {file, direct, program});
+    }
+  }
+  // TS can share identical syntax trees across snapshots. For a shared tree,
+  // prefer the project that explicitly includes the file as a compilation root.
+  for (const {file, program} of files.values()) owners.set(file, program);
+  const owner = node => owners.get(node.getSourceFile());
+  // An import and its exported declaration can belong to different project
+  // snapshots. Join aliases to the exporting project's symbol for that same
+  // source declaration, so routes and bindings compare the same identity.
+  const aliases = new WeakMap();
+  function exportedSymbol(symbol, importingChecker) {
+    if (!symbol || aliases.has(symbol)) return aliases.get(symbol) ?? symbol;
+    for (const declaration of symbol.declarations ?? []) {
+      const file = files.get(declaration.getSourceFile().fileName);
+      if (!file?.direct || !declaration.name) continue;
+      const declaringChecker = file.program.getTypeChecker();
+      if (declaringChecker === importingChecker) break;
+      const exported = declaringChecker.getSymbolAtLocation(declaration.name);
+      if (exported?.name === symbol.name) {
+        aliases.set(symbol, exported);
+        return exported;
+      }
+    }
+    aliases.set(symbol, symbol);
+    return symbol;
+  }
+  const checker = new Proxy({}, {get(_, method) {
+    return (value, ...args) => {
+      const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
+      const result = delegate[method](value, ...args);
+      return method === 'getAliasedSymbol' ? exportedSymbol(result, delegate) : result;
+    };
+  }});
+  return {
+    getSourceFiles: () => Array.from(files.values(), row => row.file),
+    getTypeChecker: () => checker,
+    getResolvedModuleFromModuleSpecifier: node => owner(node).getResolvedModuleFromModuleSpecifier(node),
+    getResolvedModule: (file, name) => owners.get(file).getResolvedModule(file, name),
+  };
 }
 
 /** JSONC parser over the pinned TS7 scanner. No evaluation, regex comment

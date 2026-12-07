@@ -140,7 +140,9 @@ try {
       assert.equal(r.status,0);const result=JSON.parse(r.stdout);assert.equal(result.status,'error');assert.equal(result.error.partial,true);
     }
     refused(() => scan({...profile, id: 'wrong-profile'}, {expected: 3, reason: 'adapter.manifest-mismatch'}));
-    refused(() => scan({...profile, readRoots: [...profile.readRoots, {kind: 'tree', path: 'forbidden'}]}, {expected: 3, reason: 'adapter.manifest-mismatch'}));
+    const profileRoots = JSON.parse(beforeRepeat).schema_version === 'lekalo/observed-index/v1.3.1';
+    refused(() => scan({...profile, readRoots: [...profile.readRoots, {kind: 'tree', path: 'missing-input'}]},
+      profileRoots ? {expected: 1, reason: 'target.operation-failed'} : {expected: 3, reason: 'adapter.manifest-mismatch'}));
     refused(() => scan(null, {expected: 4, reason: 'target.capability-unsupported'}));
     const sourceBytes = readFileSync(join(root, source));
     writeFileSync(join(root, source), Buffer.concat([sourceBytes, Buffer.from('\nimport "unavailable-private-package";\n')]));
@@ -166,6 +168,14 @@ try {
     assert.notEqual(changedProfile.profile_digest, cold.profile_digest);
     assert.notEqual(changedProfile.revision, cold.revision, 'revision pins profile provenance');
     for (const [path, digest] of original) assert.equal(sha(readFileSync(join(root, path))), digest, `source unchanged: ${path}`);
+    if (profileRoots && kind === 'standalone') {
+      writeFileSync(join(root, 'src/clientPcs.ts'), 'export const clientPcs = 2;\n');
+      scan(profile);
+      const mixed = JSON.parse(readFileSync(indexPath, 'utf8'));
+      const successor = new Ajv({strict:true, allErrors:true}).compile(JSON.parse(readFileSync(join(repo, 'contracts/observed-index.schema.v1.3.1.json'))));
+      assert.ok(successor(mixed), JSON.stringify(successor.errors));
+      assert.ok(mixed.symbols.some(row => row.location?.path === 'src/clientPcs.ts'));
+    }
     results.push({kind, symbols: cold.symbols, profileDigest: cold.profile_digest, confirmed: proposals.proposals.length, refusalLanes: 10, binding: inspected.binding});
   }
   console.log(JSON.stringify({ok: true, gate: 'public-typescript-scan', publicCli: true, manifested: true, schemaRefusals, results}));

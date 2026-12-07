@@ -28,7 +28,7 @@
       "0.9.0",
       "0.9.1",
       "1.1.0",
-      "1.3.0"
+      "1.3.1"
     ],
     "irVersions": [
       "0.2.16"
@@ -63,7 +63,9 @@
       "verify.transport-http": "unsupported",
       "lint.ai-readability": "partial"
     },
-    "constraints": {},
+    "constraints": {
+      "scanProfileReadRoots": true
+    },
     "readScopes": [
       ".lekalo/ir/**",
       "package.json",
@@ -101,7 +103,7 @@
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:252360edd4d8d9a68fe350af7008f37be2f23aa8a30fedf677af4a9a8d071713"
+        "digest": "sha256:8f61fea5a4da94a20399550213d165d587a550ef681c07254ef5b06376309281"
       }
     ]
   },
@@ -113,17 +115,17 @@
     "windows-x64"
   ],
   "integrity": {
-    "packageDigest": "sha256:781c998fd29f9efdab3e7443ff3d564a30fc07ab178f174268029fa2ee53019e",
+    "packageDigest": "sha256:d4039a0035985a63969c469a43c6a492a89cec112e00ecf42d18ffef7b8f0f4c",
     "files": [
       {
         "path": "adapter.mjs",
-        "digest": "sha256:78d9984809776b8e740255951955b14d5d66e254fc29b93d92519aac5fdf3447",
-        "bytes": 6173566
+        "digest": "sha256:6e7908bf6b7f75beb577736377aaf158f855fa82bb593bf0c39ed6d98cca4dbe",
+        "bytes": 6181142
       },
       {
         "path": "runtime-bundle.json",
-        "digest": "sha256:252360edd4d8d9a68fe350af7008f37be2f23aa8a30fedf677af4a9a8d071713",
-        "bytes": 21359
+        "digest": "sha256:8f61fea5a4da94a20399550213d165d587a550ef681c07254ef5b06376309281",
+        "bytes": 21514
       },
       {
         "path": "typescript-native-notices.txt",

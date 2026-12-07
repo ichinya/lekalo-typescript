@@ -102,15 +102,15 @@ function order(v) {
 var hash = (v) => "sha256:" + createHash("sha256").update(canon(v)).digest("hex");
 var digest = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 var rules = ["ambiguity.implicit-target-defaults", "ambiguity.multiple-resolutions", "ambiguity.scattered-state-writes", "hidden.convention-only-path", "hidden.dispatch-without-binding", "hidden.observer-write", "hidden.path-without-trace-owner", "hidden.reflective-call", "hidden.string-reference", "hidden.undeclared-effect", "indirection.depth-exceeded"];
-function validateLintRequest(request) {
+function validateLintRequest(request, validPath) {
   const l = request.lint_request;
   if (request.operation === "lint" !== (l !== void 0)) throw new Error("lint-request-pairing");
   if (!l) return;
-  if (!["0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.0"].includes(request.protocol_version) || !request.target || ["dry_run", "plan_id", "native_request", "ir_path", "profile", "profile_digest", "profile_capabilities"].some((k) => request[k] !== void 0)) throw new Error("lint-request-version-members");
+  if (!["0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) || !request.target || ["dry_run", "plan_id", "native_request", "ir_path", "profile", "profile_digest", "profile_capabilities"].some((k) => request[k] !== void 0)) throw new Error("lint-request-version-members");
   if (!l || Object.keys(l).sort().join() !== "bindings,files,pins,scope" || !Array.isArray(l.scope) || !l.scope.length || l.scope.length > 1e4 || !Array.isArray(l.files) || l.files.length > 4096 || !Array.isArray(l.bindings) || l.bindings.length > 1e4) throw new Error("lint-request-shape");
   const token = (s) => typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:/#@\\-]{0,255}$/.test(s);
   const sha = (s) => typeof s === "string" && /^sha256:[a-f0-9]{64}$/.test(s);
-  if (l.scope.some((s, i) => !token(s) || i > 0 && l.scope[i - 1] >= s) || l.files.some((s, i) => !/^[a-z0-9._/-]{1,512}$/.test(s) || s.split("/").some((p) => !p || p === "." || p === "..") || i > 0 && l.files[i - 1] >= s)) throw new Error("lint-request-order-path");
+  if (l.scope.some((s, i) => !token(s) || i > 0 && l.scope[i - 1] >= s) || l.files.some((s, i) => !validPath(s) || i > 0 && l.files[i - 1] >= s)) throw new Error("lint-request-order-path");
   if (Object.keys(l.pins).sort().join() !== "capabilities,ir,model,observed,profile,revision") throw new Error("lint-request-pins");
   for (const [key, p] of Object.entries(l.pins)) {
     if (!p || !["known", "unknown", "withheld", "unsupported"].includes(p.state) || Object.keys(p).sort().join() !== (p.state === "known" ? "state,value" : "state") || p.state === "known" && !(key === "revision" ? token(p.value) : sha(p.value)) || ["model", "ir"].includes(key) && p.state !== "known") throw new Error("lint-request-pin");
@@ -278,7 +278,8 @@ function collectAiLintImpl(request, ts, readView, artifactDigest, adapterVersion
   const boundedLocations = locationLimited ? locations.filter((location) => retained.has(location.id)) : locations;
   const limit = locationLimited ? ["document-location-limit"] : [];
   const supported = /* @__PURE__ */ new Set(["hidden.observer-write", "hidden.reflective-call", "hidden.string-reference", "ambiguity.scattered-state-writes"]);
-  return { schemaVersion: "lekalo/ai-lint-evidence/v0.6.4", identity: "dev.lekalo.ai-lint-evidence@0.6.4", target: request.target, scope: l.scope, producer: { id: "lekalo-target-node-typescript", version: adapterVersion, artifactDigest, tool: "node-static", compiler: known("typescript/" + ts.version), framework: known("node-events/v1"), recipe: "ai-readability/1" }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ["static-files-only", "no-application-execution", "external-module-resolution-unsupported", ...limit], coverage: rules.flatMap((rule) => l.scope.map((scope) => ({ rule, target: request.target, scope, state: supported.has(rule) && files.size ? "partial" : "unsupported", eligible: unknown(), examined: known(calls.length), limitations: supported.has(rule) ? ["bounded-static-files", ...limit] : ["detector-unsupported"] }))) };
+  const version = request.protocol_version === "1.3.1" && sources.some((source) => /[A-Z]/.test(source.path)) ? "1.3.2" : "0.6.4";
+  return { schemaVersion: "lekalo/ai-lint-evidence/v" + version, identity: "dev.lekalo.ai-lint-evidence@" + version, target: request.target, scope: l.scope, producer: { id: "lekalo-target-node-typescript", version: adapterVersion, artifactDigest, tool: "node-static", compiler: known("typescript/" + ts.version), framework: known("node-events/v1"), recipe: "ai-readability/1" }, pins: l.pins, inputManifestDigest: hash(sources), sources, locations: boundedLocations, records: boundedRecords, limitations: ["static-files-only", "no-application-execution", "external-module-resolution-unsupported", ...limit], coverage: rules.flatMap((rule) => l.scope.map((scope) => ({ rule, target: request.target, scope, state: supported.has(rule) && files.size ? "partial" : "unsupported", eligible: unknown(), examined: known(calls.length), limitations: supported.has(rule) ? ["bounded-static-files", ...limit] : ["detector-unsupported"] }))) };
 }
 
 // src/native-symbols.mjs
@@ -336,7 +337,7 @@ import { dirname, isAbsolute, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 var PROTOCOL_TOKEN = "lekalo.target/v1";
 var VERSION = "0.3.2";
-var SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.0"]);
+var SUPPORTED_VERSIONS = Object.freeze([VERSION, "0.6.4", "0.9.0", "0.9.1", "1.1.0", "1.3.1"]);
 var ADAPTER_ID = "lekalo-target-node-typescript";
 var ADAPTER_VERSION = "1.3.0";
 var MAX_REQUEST_BYTES = 1024 * 1024;
@@ -517,6 +518,15 @@ function isLogicalPath(value) {
   const parts = logicalSegments(value);
   return Boolean(parts) && parts.every((segment) => segment !== "**" && isScopeSegment(segment));
 }
+function asciiFold(value) {
+  return typeof value === "string" ? value.replace(/[A-Z]/g, (c) => c.toLowerCase()) : value;
+}
+function isReadPath(value) {
+  return isLogicalPath(asciiFold(value));
+}
+function readScopeCovers(scope, path) {
+  return isScope(asciiFold(scope)) && isReadPath(path) && coversSegments(scope, path);
+}
 function logicalSegments(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) {
     return null;
@@ -572,6 +582,9 @@ function scopeCovers(scope, path) {
   if (!isScope(scope) || !isLogicalPath(path)) {
     return false;
   }
+  return coversSegments(scope, path);
+}
+function coversSegments(scope, path) {
   const scopeParts = scope.split("/");
   const pathParts = path.split("/");
   const recursive = scopeParts[scopeParts.length - 1] === "**";
@@ -1147,7 +1160,7 @@ function validateRequestObject(document) {
     }
     validateProfileCapabilities(request.profile_capabilities);
   }
-  validateLintRequest(request);
+  validateLintRequest(request, request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
   return request;
 }
 function validateProfileCapabilities(capabilities) {
@@ -1305,7 +1318,7 @@ function describeCapabilities(profile = null, extensions = []) {
       version: ADAPTER_VERSION,
       digest: entryDigest()
     },
-    protocol_versions: SUPPORTED_VERSIONS.filter((version) => version !== "1.3.0" || compilerRuntime !== null),
+    protocol_versions: SUPPORTED_VERSIONS.filter((version) => !["1.3.1"].includes(version) || compilerRuntime !== null),
     operations: ["describe"],
     transports: ["stdin", "file"],
     targets: ["node-typescript"],
@@ -1358,7 +1371,7 @@ function describeCapabilities(profile = null, extensions = []) {
   if (vendoredTs()) {
     capabilities.operations = [.../* @__PURE__ */ new Set([...capabilities.operations, "lint"])].sort();
     capabilities.capabilities["lint.ai-readability"] = "partial";
-    capabilities.read_scopes = [.../* @__PURE__ */ new Set([...capabilities.read_scopes, "src/**"])].sort();
+    if (!profile) capabilities.read_scopes = ["src/**"];
   }
   return capabilities;
 }
@@ -1392,7 +1405,7 @@ function buildEvidence(request, internal) {
     digest: entryDigest()
   };
   const evidence = { adapter: identity };
-  if (request.protocol_version === "1.3.0" && compilerRuntime) {
+  if (["1.3.1"].includes(request.protocol_version) && compilerRuntime) {
     evidence.compiler_runtime = compilerRuntime;
   }
   if (hasOwn(request, "plan_id") && request.plan_id !== void 0) {
@@ -1481,7 +1494,7 @@ function validateResolvedProjectProfile(candidate) {
       invalid("exclusions");
     }
     for (const exclusion of candidate.exclusions) {
-      if (typeof exclusion !== "string" || !(isScope(exclusion) && exclusion.endsWith("/**") || isLogicalPath(exclusion))) {
+      if (typeof exclusion !== "string" || !(isScope(asciiFold(exclusion)) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
         invalid("exclusions entries");
       }
     }
@@ -1533,8 +1546,14 @@ function validateResolvedProjectProfile(candidate) {
     if (keys2.join(",") !== "disposition,origin,revision") {
       invalid("provenance members");
     }
-    if (typeof raw.origin !== "string" || !["declared", "observed", "inferred"].includes(raw.origin) || typeof raw.revision !== "string" || raw.revision.length === 0 || raw.revision.length > 256 || typeof raw.disposition !== "string" || !["public-fixture", "user-confirmed", "unconfirmed"].includes(raw.disposition)) {
+    if (typeof raw.origin !== "string" || !["declared", "observed", "inferred"].includes(raw.origin) || typeof raw.revision !== "string" || raw.revision.length === 0 || raw.revision.length > 256) {
       invalid("provenance values");
+    }
+    if (!["public-fixture", "user-confirmed", "unconfirmed"].includes(raw.disposition)) {
+      throw new RequestRefusal(
+        "profile-provenance-disposition",
+        "provenance.disposition must be public-fixture, user-confirmed or unconfirmed"
+      );
     }
     provenance = { ...raw };
   }
@@ -1625,20 +1644,17 @@ function lexicalRootViolation(path) {
     if (segment === "." || segment === "..") {
       return "traversal";
     }
-    if (isDosDevice(segment)) {
+    if (isDosDevice(asciiFold(segment))) {
       return "dos-device";
     }
     if (/~\d/.test(segment)) {
       return "short-name";
     }
-    if (/[A-Z]/.test(segment)) {
-      return "uppercase";
-    }
     if (/\s/.test(segment)) {
       return "whitespace";
     }
   }
-  if (!isLogicalPath(path)) {
+  if (!isReadPath(path)) {
     return "grammar";
   }
   return null;
@@ -1853,6 +1869,9 @@ function createKernel(options = {}) {
       const operation = validatedRequest.operation;
       if (operation === "describe") {
         const capabilities = this.describe();
+        if (validatedRequest.protocol_version !== "1.3.1") {
+          capabilities.read_scopes = capabilities.read_scopes.filter(isScope);
+        }
         if (validatedRequest.protocol_version === "0.3.2") {
           capabilities.operations = capabilities.operations.filter((o) => o !== "lint");
           delete capabilities.capabilities["lint.ai-readability"];
@@ -1878,7 +1897,7 @@ function createKernel(options = {}) {
         };
       }
       if (operation === "lint") {
-        validateLintRequest(validatedRequest);
+        validateLintRequest(validatedRequest, validatedRequest.protocol_version === "1.3.1" ? isReadPath : isLogicalPath);
         if (!vendoredTs()) return { response: buildUnsupportedResponse(validatedRequest), internal: { state: "unsupported" } };
         const lintProfile = { readRoots: validatedRequest.lint_request.files.map((path) => ({ path, kind: "file", scope: path })) };
         const permittedRoot2 = trustedExecutionContext?.permittedProjectRoot;
@@ -2000,7 +2019,7 @@ function createKernel(options = {}) {
           ...trustedExecutionContext.frameworkPolicy ? { frameworkPolicy: trustedExecutionContext.frameworkPolicy } : {},
           ...trustedExecutionContext.nativePolicy ? { nativePolicy: trustedExecutionContext.nativePolicy } : {},
           cancellation: trustedExecutionContext.cancellation ?? null,
-          limits: trustedExecutionContext.limits ?? { files: 4096, bytes: 4 * 1024 * 1024 }
+          limits: trustedExecutionContext.limits ?? (operation === "scan" ? void 0 : { files: 4096, bytes: MAX_FILE_BYTES })
         }));
       } catch (error) {
         return {
@@ -2027,10 +2046,10 @@ function createKernel(options = {}) {
       }
       recordSink(sink, validatedRequest, outcome, profile);
       const response = projectOutcome(validatedRequest, outcome);
-      if (["0.9.0", "0.9.1", "1.1.0", "1.3.0"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.scan_profile_digest = `sha256:${createHash2("sha256").update(canonicalJson(profile), "utf8").digest("hex")}`;
       }
-      if (["1.1.0", "1.3.0"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
+      if (["1.1.0", "1.3.1"].includes(validatedRequest.protocol_version) && operation === "scan" && response.status === "ok") {
         response.evidence.native_uncertainty = outcome.evidence?.nativeUncertainty ?? [];
       }
       return { response, internal: outcome };
@@ -2119,10 +2138,24 @@ function projectOutcome(request, outcome) {
   }
   if (outcome.state === "partial" || outcome.state === "unknown" || outcome.state === "failed") {
     const reason = outcome.diagnostics?.[0]?.reason ?? "extension-outcome";
+    const detail = [];
+    if (request.operation === "scan") {
+      for (const row of outcome.diagnostics ?? []) {
+        if (row.bound && Number.isSafeInteger(row.bound.found) && Number.isSafeInteger(row.bound.limit)) {
+          detail.push(`bytes:${row.bound.found}:${row.bound.limit}`);
+        } else if (isReadPath(row.path)) {
+          const digest3 = createHash2("sha256").update(row.path, "utf8").digest("hex");
+          const span = Number.isSafeInteger(row.column) && row.column > 0 && row.column <= 4194304 && Number.isSafeInteger(row.width) && row.width > 0 && row.width <= 128 ? `.${row.column}.${row.width}` : "";
+          detail.push(`${row.reason}:${digest3}:${row.line ?? 0}${span}`);
+        }
+        if (detail.length === 8) break;
+      }
+    }
     return buildResponse(request, {
       error: {
         class: outcome.state === "failed" ? "conflict" : "invalid",
         code: boundToken(`outcome-${outcome.state}-${reason}`),
+        ...detail.length ? { detail } : {},
         message: `the operation ended ${outcome.state}; no success is claimed`,
         retryable: false,
         partial: outcome.state === "partial"
@@ -2191,7 +2224,7 @@ function projectResult(data, request) {
     return { native_plan: {
       digest: np.plan_digest,
       kind: np.kind,
-      ...["0.9.1", "1.1.0", "1.3.0"].includes(request.protocol_version) ? { plan: np } : {}
+      ...["0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) ? { plan: np } : {}
     } };
   }
   if (!Array.isArray(data.entries)) {
@@ -2202,7 +2235,7 @@ function projectResult(data, request) {
   }
   const entries = [];
   for (const entry of data.entries) {
-    if (typeof entry !== "object" || entry === null || !isLogicalPath(entry.path) || typeof entry.kind !== "string" || [...entry.kind].length > 128 || entry.detail !== void 0 && (typeof entry.detail !== "string" || [...entry.detail].length > (["0.9.0", "0.9.1", "1.1.0", "1.3.0"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128))) {
+    if (typeof entry !== "object" || entry === null || !(request.protocol_version === "1.3.1" ? isReadPath : isLogicalPath)(entry.path) || typeof entry.kind !== "string" || [...entry.kind].length > 128 || entry.detail !== void 0 && (typeof entry.detail !== "string" || [...entry.detail].length > (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan" ? 2048 : 128))) {
       return void 0;
     }
     const projected = entry.detail === void 0 ? { path: entry.path, kind: entry.kind } : { path: entry.path, kind: entry.kind, detail: entry.detail };
@@ -2213,7 +2246,7 @@ function projectResult(data, request) {
       }
       projected.evidence = evidence;
     }
-    if (["0.9.0", "0.9.1", "1.1.0", "1.3.0"].includes(request.protocol_version) && request.operation === "scan") {
+    if (["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(request.protocol_version) && request.operation === "scan") {
       if (!isSha256Digest(projected.evidence?.source_digest)) return void 0;
     } else if (projected.evidence?.source_digest !== void 0) return void 0;
     entries.push(projected);
@@ -2225,7 +2258,7 @@ function projectResult(data, request) {
   return result;
 }
 function projectScanEntryEvidence(evidence, protocolVersion) {
-  const nativeScan = protocolVersion === "1.1.0" || protocolVersion === "1.3.0";
+  const nativeScan = protocolVersion === "1.1.0" || ["1.3.1"].includes(protocolVersion);
   if (typeof evidence !== "object" || evidence === null || Array.isArray(evidence)) {
     return void 0;
   }
@@ -2271,7 +2304,7 @@ function projectScanEntryEvidence(evidence, protocolVersion) {
   }
   if (nativeScan) {
     const nodes = evidence.native_symbols;
-    if (!Array.isArray(nodes) || !nodes.length || nodes.length > 256 || !validNativeSymbols(nodes, isLogicalPath)) return void 0;
+    if (!Array.isArray(nodes) || !nodes.length || nodes.length > 256 || !validNativeSymbols(nodes, protocolVersion === "1.3.1" ? isReadPath : isLogicalPath)) return void 0;
     projected.native_symbols = nodes;
   }
   if (canonicalJsonText(projected).length > (nativeScan ? 512 * 1024 : MAX_SCAN_ENTRY_EVIDENCE_BYTES)) {
@@ -2286,7 +2319,7 @@ function createReadView(permittedRoot, roots, profile) {
   let filesRead = 0;
   let bytesRead = 0;
   const exclusions = profile.exclusions ?? [];
-  const excluded = (path) => exclusions.some((exclusion) => scopeCovers(exclusion, path) || exclusion === path);
+  const excluded = (path) => exclusions.some((exclusion) => readScopeCovers(exclusion, path) || exclusion === path);
   const excludedPath = (logicalPath) => {
     if (excluded(logicalPath)) {
       return true;
@@ -2294,14 +2327,14 @@ function createReadView(permittedRoot, roots, profile) {
     const segments = logicalPath.split("/");
     for (let depth = 1; depth < segments.length; depth += 1) {
       const ancestor = segments.slice(0, depth).join("/");
-      if (exclusions.some((exclusion) => scopeCovers(exclusion, `${ancestor}/probe`) || exclusion === ancestor)) {
+      if (exclusions.some((exclusion) => readScopeCovers(exclusion, `${ancestor}/probe`) || exclusion === ancestor)) {
         return true;
       }
     }
     return false;
   };
   const revalidate = (logicalPath, expectedKind) => {
-    const root = roots.find((candidate) => scopeCovers(candidate.scope, logicalPath) || candidate.path === logicalPath && (candidate.kind === "file" || expectedKind === "directory"));
+    const root = roots.find((candidate) => readScopeCovers(candidate.scope, logicalPath) || candidate.path === logicalPath && (candidate.kind === "file" || expectedKind === "directory"));
     if (!root) {
       throw new RequestRefusal("read-denied", "path outside the resolved roots");
     }
@@ -2355,7 +2388,7 @@ function createReadView(permittedRoot, roots, profile) {
         for (let entry; (entry = directory.readSync()) !== null; ) {
           if (++count > 4096) throw new RequestRefusal("read-denied", "directory cap exhausted");
           const child = logicalPath + "/" + entry.name;
-          if (!isLogicalPath(child) || protectedHomeViolation(child) || excludedPath(child) || excludedPath(child + "/probe")) continue;
+          if (!isReadPath(child) || protectedHomeViolation(child) || excludedPath(child) || excludedPath(child + "/probe")) continue;
           if (entry.isSymbolicLink()) throw new RequestRefusal("read-denied", "link");
           if (entry.isDirectory()) {
             revalidate(child, "directory");
@@ -2585,7 +2618,10 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  const output = argvWithoutEntry.includes("--lekalo-compiler-session-json") ? process.stderr : process.stdout;
+  let request;
   try {
+    request = validateRequestObject(decodeJsonDocument(requestBytes));
     const options = {};
     const profileJson = extractProjectProfileJson();
     if (profileJson !== void 0) {
@@ -2612,16 +2648,24 @@ async function main() {
         throw new RequestRefusal("native-policy-input", "invalid native policy");
       }
     }
-    const document = decodeJsonDocument(requestBytes);
-    const request = validateRequestObject(document);
     const kernel = options.kernel ?? createKernel();
     const dispatched = kernel.dispatch(request, {
       permittedProjectRoot: process.cwd(),
       ...frameworkPolicy !== null ? { frameworkPolicy } : {},
       ...nativePolicy !== null ? { nativePolicy } : {}
     });
-    (argvWithoutEntry.includes("--lekalo-compiler-session-json") ? process.stderr : process.stdout).write(canonicalJson(dispatched.response));
+    output.write(canonicalJson(dispatched.response));
   } catch (error) {
+    if (request && error instanceof RequestRefusal && error.code === "profile-provenance-disposition") {
+      output.write(canonicalJson(buildResponse(request, { error: {
+        class: "invalid",
+        code: error.code,
+        message: error.message,
+        retryable: false,
+        partial: false
+      } })));
+      return;
+    }
     process.stderr.write(stderrDiagnostic(error?.code ?? "invalid") + "\n");
     process.exitCode = 1;
   }

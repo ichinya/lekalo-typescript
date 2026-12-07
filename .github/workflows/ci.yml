@@ -12,7 +12,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,7 +23,29 @@ jobs:
       - run: npm ci --prefix adapters/node-typescript --ignore-scripts --no-audit --no-fund
       - run: node adapters/node-typescript/provision-compiler.mjs
       - run: node adapters/node-typescript/build.mjs --check
-      - run: node --test --test-concurrency=1 adapters/node-typescript/test/*.test.mjs
+      - name: Check out the matching observed scan host
+        uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo
+          ref: de5b33e8036e9e480ba4fc175de2f76cd4c0607b
+          path: .ci/scan-host
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the public scan CLI
+        working-directory: .ci/scan-host
+        run: cargo build --locked -p lekalo-cli --bin lekalo
+      - name: Provision process confinement
+        run: sudo apt-get update && sudo apt-get install --yes bubblewrap
+      - name: Load the runner's AppArmor profile for bubblewrap
+        id: apparmor
+        run: bash .ci/scan-host/.github/ci/bwrap-apparmor.sh load
+      - name: Run package tests and the public observed scan regression
+        env:
+          LEKALO_OBSERVED_TEST_BIN: ${{ github.workspace }}/.ci/scan-host/target/debug/lekalo
+        run: node --test --test-concurrency=1 adapters/node-typescript/test/*.test.mjs
+      - name: Restore the runner's AppArmor profile
+        if: always() && steps.apparmor.outcome == 'success'
+        run: bash .ci/scan-host/.github/ci/bwrap-apparmor.sh remove
   discovery:
     runs-on: ubuntu-latest
     steps:
@@ -39,14 +61,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/package-contract@727243fd12b0eb52409ddb41d8bbbfa143098191
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: de5b33e8036e9e480ba4fc175de2f76cd4c0607b
 
   expression-parity:
     runs-on: ubuntu-latest
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: de5b33e8036e9e480ba4fc175de2f76cd4c0607b
       - uses: dtolnay/rust-toolchain@stable
       - run: node scripts/external-tool.mjs --provision
       - run: node scripts/external-tool.mjs --build-services

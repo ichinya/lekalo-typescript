@@ -137,7 +137,7 @@ fn the_scanner_negotiates_the_current_protocol_and_declares_the_capability() {
     let described = client
         .describe(&command, &sandbox.dir)
         .expect("the scanner handshake must succeed");
-    assert_eq!(described.negotiated_version, "1.3.0");
+    assert_eq!(described.negotiated_version, "1.3.1");
     assert_eq!(
         described.capabilities.adapter.id,
         "lekalo-target-node-typescript"
@@ -350,7 +350,7 @@ fn public_native_scan_preserves_nested_members_instead_of_dropping_them() {
             None,
         )
         .expect("negotiated native scan preserves the complete subtree");
-    assert_eq!(outcome.response.protocol_version, "1.3.0");
+    assert_eq!(outcome.response.protocol_version, "1.3.1");
     let runtime = outcome.response.evidence.compiler_runtime.as_ref().unwrap();
     assert_eq!(runtime.kind, "typescript-native");
     assert_eq!(runtime.version, "7.0.2");

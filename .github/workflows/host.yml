@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: de5b33e8036e9e480ba4fc175de2f76cd4c0607b
       - name: Provision pinned external integration packages
         run: node scripts/external-tool.mjs --provision
       - name: Use physical temporary paths for synthetic project fixtures
@@ -101,7 +101,7 @@ jobs:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
         run: node scripts/test-ai-lint-adapter.mjs
       - name: Run the Node/TypeScript kernel suite (issue #43)
-        run: node scripts/test-node-typescript-kernel.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-kernel.mjs
       - name: Run the adapter manifest contract gate (issue #32)
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -109,7 +109,7 @@ jobs:
       - name: Verify the shipped adapter manifest golden (issue #32, #54)
         run: node scripts/test-adapter-manifest-golden.mjs
       - name: Run the TypeScript scanner suite (issue #44)
-        run: node scripts/test-node-typescript-scanner.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-scanner.mjs
       - name: Qualify the TypeScript 7 native runtime contract
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -133,17 +133,17 @@ jobs:
         timeout-minutes: 10
         run: node scripts/test-pilot-brownfield-ts.mjs
       - name: Run the native gate suite (issue #48)
-        run: node scripts/test-node-native-gates.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-native-gates.mjs
       - name: Run the transport generator gate (issue #70)
-        run: node scripts/test-node-typescript-transport.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-transport.mjs
       - name: Run the OpenAPI generator gate (issue #46)
-        run: node scripts/test-node-openapi.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-openapi.mjs
       - name: Run the scenario-test compiler gate (issue #47)
         run: |
-          node scripts/test-node-scenario-tests.mjs
+          node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-tests.mjs
           NODE_PATH="$RUNNER_TEMP/lekalo-ajv-8.20.0/node_modules" node scripts/test-docs-examples.mjs --lane observed
       - name: Run the scenario unit suites (issue #47 review F-11)
-        run: node scripts/test-node-scenario-units.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-units.mjs
       - name: Run the native gate contract gate (issue #48)
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -171,7 +171,7 @@ jobs:
           # There is no repository-root dependency file to use as a cache key.
           cache: false
       - name: Run the client-SDK generator gate (issue #72)
-        run: node scripts/test-node-client-sdk.mjs
+        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-client-sdk.mjs
       - name: Run the client-SDK runtime gate (issue #72)
         env:
           NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -194,7 +194,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/gen-node-native-contracts.mjs --check
-          NODE_PATH="$LEKALO_AJV_NODE_PATH" node scripts/test-node-native-tools.mjs --provision
+          NODE_PATH="$LEKALO_AJV_NODE_PATH" node scripts/external-tool.mjs lekalo-typescript scripts/test-node-native-tools.mjs --provision
       - name: "Qualify the clean MVP user workflow (issue #1)"
         timeout-minutes: 15
         env:
@@ -237,7 +237,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@ebe6ce17bd948d52850fb1a600e07a1ddbee7062
         with:
-          host: 9eb07ce8f21f96a9a160d382ac6280b9fa0fbcbe
+          host: de5b33e8036e9e480ba4fc175de2f76cd4c0607b
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
@@ -245,6 +245,8 @@ jobs:
         with:
           node-version: 24.x
           package-manager-cache: false
+      - name: Provision the pinned integration fixtures
+        run: node scripts/external-tool.mjs --provision
       - name: Build the locked CLI and provision the exact schema validator
         run: |
           set -euo pipefail

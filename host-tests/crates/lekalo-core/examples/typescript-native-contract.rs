@@ -40,13 +40,18 @@ fn main() {
     });
     let (outcome, version) = match result {
         Ok(version) => ("ok", Some(version)),
+        Err(TargetFailure::ProtocolMismatch { .. }) if mode == "retired" => {
+            ("protocol-refused", None)
+        }
         Err(TargetFailure::Cancelled) => ("cancelled", None),
         Err(TargetFailure::Timeout) => ("timeout", None),
         Err(TargetFailure::OutputLimit { .. }) => ("output-limit", None),
         Err(TargetFailure::TransportFailed {
             detail: "request-size",
         }) => ("request-size", None),
-        Err(TargetFailure::TransportFailed { detail: "spawn" }) => ("peer-failure", None),
+        Err(TargetFailure::TransportFailed {
+            detail: "spawn" | "compiler-exited",
+        }) => ("peer-failure", None),
         Err(TargetFailure::ResponseInvalid {
             detail: lekalo_core::target_protocol::wire::ResponseInvalidity::Evidence,
         }) => ("provenance-refused", None),

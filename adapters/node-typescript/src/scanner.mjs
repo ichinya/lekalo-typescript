@@ -28,7 +28,8 @@ import {ast as compilerAst} from "./compiler-client.mjs";
  */
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { workspaceProgram } from "./compiler.mjs";
 
 import {
   RequestRefusal,
@@ -44,7 +45,7 @@ import {
   resolveDrizzleAttachment,
 } from "@lekalo/typescript-drizzle/drizzle-evidence.mjs";
 import { HONO_PROVIDER_ID, scanHonoProvider } from "@lekalo/typescript-hono/hono-scanner.mjs";
-import {nativeInventory, ownedNativeSymbols, validNativeSymbols} from "./native-symbols.mjs";
+import {nativeInventory, groupNativeRoots, validNativeSymbols} from "./native-symbols.mjs";
 
 // ---------------------------------------------------------------------------
 // 1. Bounds, domains, and small utilities.
@@ -261,7 +262,7 @@ function isDeclarationFile(path) {
 }
 function isConfigFile(path) {
   const base = path.split("/").pop();
-  return CONFIG_NAMES.includes(base);
+  return CONFIG_NAMES.includes(base) || /^tsconfig\.[a-zA-Z0-9._-]+\.json$/.test(base);
 }
 
 /** One scan's content-addressed manifest: every input that can matter. */
@@ -354,7 +355,13 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
     packages.push(pkg);
     packageByRoot.set(pkg.root, pkg);
   }
-  for (const entry of manifest.configFiles) {
+  const configInputs = new Map([...manifest.configFiles, ...manifest.otherFiles]
+    .filter(file => file.path.endsWith(".json")).map(file => [file.path, file]));
+  const pending = new Set(manifest.configFiles.filter(file =>
+    !file.path.split("/").includes("node_modules") && CONFIG_NAMES.includes(posix.basename(file.path))).map(file => file.path));
+  // Set iteration visits newly admitted references and stops at cycles.
+  for (const configPath of pending) {
+    const entry = configInputs.get(configPath);
     const text = readBytes(entry.path).toString("utf8");
     const result = ts.readConfigFile(entry.path, () => text);
     if (result.error) {
@@ -366,27 +373,38 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
       });
       continue;
     }
-    const directory = entry.path.slice(0, -"tsconfig.json".length).replace(/\/$/, "");
+    const directory = entry.path.split("/").slice(0, -1).join("/");
     const raw = result.config ?? {};
     const references = Array.isArray(raw.references)
       ? raw.references
-        .filter((reference) => isObject(reference) && typeof reference.path === "string")
-        .map((reference) => ({
-          path: reference.path,
-          resolved: resolveConfigReference(entry.path, reference.path),
-        }))
-        .filter((reference) => reference.resolved !== null)
+        .filter(reference => isObject(reference) && typeof reference.path === "string")
+        .map(reference => {
+          const path = resolveRelativeConfig(entry.path, reference.path);
+          const resolved = path && (configInputs.has(path) ? path : posix.join(path, "tsconfig.json"));
+          if (configInputs.has(resolved)) pending.add(resolved);
+          return {path: reference.path, resolved};
+        })
       : [];
+    // The native parser decides validity. This index describes the extends
+    // chain reachable in the inventory, including admitted npm packages.
     const extendsChain = [];
-    let currentExtends = typeof raw.extends === "string" ? raw.extends : null;
-    while (currentExtends && extendsChain.length < 8) {
-      const resolved = resolveConfigReference(entry.path, currentExtends);
-      if (resolved === null || !manifest.configFiles.some((config) => config.path === resolved)) {
-        extendsChain.push({ path: currentExtends, resolved, inScope: resolved !== null });
-        break;
+    const visited = new Set([entry.path]);
+    const pendingBases = [];
+    function addBases(parent, config) {
+      const bases = Array.isArray(config.extends) ? config.extends : [config.extends];
+      for (const base of [...bases].reverse()) {
+        if (typeof base === "string") pendingBases.push({parent, base});
       }
-      extendsChain.push({ path: currentExtends, resolved, inScope: true });
-      currentExtends = null;
+    }
+    addBases(entry.path, raw);
+    while (pendingBases.length) {
+      const {parent, base} = pendingBases.pop();
+      const resolved = resolveExtendedConfig(parent, base, configInputs, readBytes, manifest.packageFiles);
+      extendsChain.push({path: base, resolved, inScope: configInputs.has(resolved)});
+      if (!configInputs.has(resolved) || visited.has(resolved)) continue;
+      visited.add(resolved);
+      const next = ts.readConfigFile(resolved, () => readBytes(resolved).toString("utf8"));
+      if (next.config) addBases(resolved, next.config);
     }
     projects.push({
       configPath: entry.path,
@@ -402,29 +420,33 @@ function discoverPackagesAndProjects(manifest, readBytes, ts, diagnostics) {
   return { packages, projects, packageByRoot };
 }
 
-function resolveConfigReference(fromConfigPath, reference) {
-  if (typeof reference !== "string" || reference.length === 0) return null;
-  const directory = fromConfigPath.includes("/")
-    ? fromConfigPath.slice(0, fromConfigPath.lastIndexOf("/"))
-    : "";
-  const segments = directory === "" ? [] : directory.split("/");
-  let candidate = reference;
-  if (candidate.startsWith("./") || candidate.startsWith("../")) {
-    for (const segment of candidate.split("/")) {
-      if (segment === ".") continue;
-      if (segment === "..") segments.pop();
-      else segments.push(segment);
-    }
-    candidate = segments.join("/");
-  } else if (candidate.startsWith("/")) {
-    return null; // absolute or root-escaped reference is out of scope
-  } else {
-    // A bare reference resolves as a config-package dependency — out of
-    // the enumerated inventory, so it is an unknown, recorded upstream.
-    return null;
+function resolveRelativeConfig(from, path) {
+  if (!path || path.startsWith("/") || path.includes("\\") || path.includes(":")) return null;
+  const joined = posix.join(posix.dirname(from), path);
+  return joined === ".." || joined.startsWith("../") ? null : joined;
+}
+
+function resolveExtendedConfig(parent, base, inputs, readBytes, packageFiles) {
+  if (base.startsWith(".")) {
+    const path = resolveRelativeConfig(parent, base);
+    return path && (inputs.has(path) || path.endsWith(".json") ? path : path + ".json");
   }
-  if (candidate.endsWith("/")) candidate = candidate.slice(0, -1);
-  return candidate === "" ? null : candidate;
+  if (!base || base.startsWith("/") || base.includes("\\") || base.split("/").some(part => part === "..")) return null;
+  for (let dir = posix.dirname(parent); ; dir = posix.dirname(dir)) {
+    const path = posix.join(dir, "node_modules", base);
+    for (const candidate of [path, path + ".json"]) if (inputs.has(candidate)) return candidate;
+    const manifest = posix.join(path, "package.json");
+    if (packageFiles.some(entry => entry.path === manifest)) {
+      try {
+        const {tsconfig} = JSON.parse(readBytes(manifest).toString("utf8"));
+        const named = typeof tsconfig === "string" && resolveRelativeConfig(manifest, tsconfig);
+        if (inputs.has(named)) return named;
+      } catch { /* Invalid package metadata is diagnosed by the compiler. */ }
+    }
+    const index = posix.join(path, "tsconfig.json");
+    if (inputs.has(index)) return index;
+    if (dir === ".") return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -446,11 +468,11 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
     return undefined;
   };
 
-  const resolveInventory = (hostName) => inventorySet.get(hostName) ?? inventorySet.get(hostName.toLowerCase());
+  const resolveInventory = (hostName) => inventorySet.get(hostName);
 
   const host = {
-    useCaseSensitiveFileNames: () => false,
-    getCanonicalFileName: (name) => name.toLowerCase(),
+    useCaseSensitiveFileNames: () => true,
+    getCanonicalFileName: (name) => name,
     getCurrentDirectory: () => currentDirectory,
     getNewLine: () => "\n",
     // Use the pinned compiler's target-specific library entrypoint. The
@@ -461,7 +483,7 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 
     fileExists(hostName) {
       const normalized = hostName.replaceAll("\\", "/");
-      const key = normalized.toLowerCase();
+      const key = normalized;
       if (existsCache.has(key)) return existsCache.get(key);
       let result;
       if (resolveInventory(normalized) !== undefined) {
@@ -502,7 +524,7 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 
     getSourceFile(hostName, languageVersion) {
       const normalized = hostName.replaceAll("\\", "/");
-      const key = normalized.toLowerCase();
+      const key = normalized;
       const cached = sourceFileCache.get(key);
       if (cached) return cached;
       const text = host.readFile(normalized);
@@ -562,21 +584,16 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 /** The exact host-to-logical inventory map of one scan. */
 function buildInventorySet(manifest) {
   const set = new Map();
-  const addLogical = (logical) => {
-    set.set(logical, logical);
-    set.set(logical.toLowerCase(), logical);
-  };
   for (const file of [
     ...manifest.sourceFiles,
     ...manifest.configFiles,
     ...manifest.packageFiles,
     ...manifest.otherFiles,
   ]) {
-    addLogical(file.path);
+    set.set(file.path, file.path);
     // Compiler-side spellings anchored at the virtual current directory.
     const host = `/lekalo/project/${file.path}`;
     set.set(host, file.path);
-    set.set(host.toLowerCase(), file.path);
   }
   return set;
 }
@@ -1084,11 +1101,15 @@ function indexReferences({ ts, checker, program, context, index }) {
               }));
             }
           } else {
+            const position = sourceFile.getLineAndCharacterOfPosition(moduleSpecifier.getStart(sourceFile));
             index.anyUncertainty.push({
               path: fromModule,
               kind: 'unresolved-import',
               detail: moduleSpecifier.text.slice(0, 128),
-              line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+              line: position.line + 1,
+              // Skip the opening quote. The host resolves these UTF-16 columns in its own copy.
+              column: position.character + 2,
+              width: moduleSpecifier.getWidth(sourceFile) - 2,
             });
           }
         }
@@ -1122,11 +1143,15 @@ function indexReferences({ ts, checker, program, context, index }) {
           const target = node.expression.kind === ts.SyntaxKind.Identifier
             ? node.expression.text
             : node.expression.name?.text ?? "dynamic";
+          const callee = node.expression.name ?? node.expression;
+          const position = sourceFile.getLineAndCharacterOfPosition(callee.getStart(sourceFile));
           index.anyUncertainty.push({
             path: fromModule,
             kind: 'unresolved-call',
             detail: String(target).slice(0, 64),
-            line,
+            line: position.line + 1,
+            column: position.character + 1,
+            width: target.length,
           });
         }
       }
@@ -1154,14 +1179,7 @@ function makeReference({ fromModule, fromNative, toModule, toNative, toExternal,
 function normalizeModulePath(hostFileName, context) {
   if (typeof hostFileName !== 'string') return null;
   const normalized = hostFileName.split("\\").join("/");
-  if (context.inventorySet.has(normalized)) {
-    return context.inventorySet.get(normalized);
-  }
-  const lowered = normalized.toLowerCase();
-  if (context.inventorySet.has(lowered)) {
-    return context.inventorySet.get(lowered);
-  }
-  return null;
+  return context.inventorySet.get(normalized) ?? null;
 }
 
 
@@ -1362,6 +1380,7 @@ function collectDiagnostics({ ts, program, context, index }) {
         : diagnostic.category === ts.DiagnosticCategory.Warning ? 'warning' : 'suggestion',
       path,
       line: position ? position.line + 1 : null,
+      ...(position && diagnostic.length > 0 ? {column: position.character + 1, width: diagnostic.length} : {}),
       message: ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ').slice(0, 256),
     });
   };
@@ -1488,29 +1507,25 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   };
   const roots = readView.roots;
   const inventory = enumerateInventory(permittedProjectRoot, roots, profile);
-  // The optional second argument is a per-call limits override (used by
-  // the framework provider's readDataFile to bound one declared data
-  // file to its own file/byte budget); without it the whole-scan limits
-  // apply (issue #115 fix round: the per-file 64 KiB bound is enforced
-  // by the read view again, never dropped on the floor).
-  const readBytes = (logicalPath, perCall) => {
-    if (perCall) {
-      // Per-call bound (used by the framework provider's readDataFile):
-      // the read view counters are cumulative, so the single-read
-      // allowance is translated into "at most one more file, at most
-      // perCall.bytes more bytes from this exact read" — the 64 KiB
-      // per-file data bound is enforced again, never dropped (issue
-      // #115 fix round).
-      const counters = readView.counters();
-      return readView.readFile(logicalPath, {
-        files: counters.filesRead + (perCall.files ?? 1),
-        bytes: counters.bytesRead + (perCall.bytes ?? 0),
-      });
+  // The compiler probes inputs repeatedly. Charge the staged immutable bytes
+  // once per logical file while enforcing provider-specific caps on cache hits.
+  const cache = new Map();
+  const budget = {files: Math.min(limits?.files ?? MAX_SCAN_FILES, MAX_SCAN_FILES),
+    bytes: Math.min(limits?.bytes ?? MAX_SCAN_SOURCE_BYTES, MAX_SCAN_SOURCE_BYTES)};
+  const total = inventory.files.reduce((sum, file) => sum + file.size, 0);
+  if (total > budget.bytes) {
+    const error = new RequestRefusal("scan-source-budget", "scan source byte limit exceeded");
+    error.bound = {found: total, limit: budget.bytes};
+    throw error;
+  }
+  if (inventory.files.length > budget.files) throw new RequestRefusal("scan-inventory-bound", "scan file count exceeded");
+  const readBytes = (path, perCall) => {
+    if (!cache.has(path)) cache.set(path, readView.readFile(path, budget));
+    const bytes = cache.get(path);
+    if (perCall && ((perCall.files ?? 1) < 1 || bytes.length > perCall.bytes)) {
+      throw new RequestRefusal("read-denied", "per-file limit exceeded");
     }
-    return readView.readFile(logicalPath, {
-      files: limits?.files ?? MAX_SCAN_FILES,
-      bytes: limits?.bytes ?? MAX_SCAN_SOURCE_BYTES,
-    });
+    return bytes;
   };
   const manifest = buildInputManifest(inventory, readBytes);
   const diagnostics = [];
@@ -1554,41 +1569,27 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
     .filter((path) => path === "lekalo/endpoints.json" || path.endsWith("/lekalo/endpoints.json"))
     .sort((a, b) => utf8Compare(a, b));
 
-  // Program roots: every tsconfig's parsed file list plus any inventory
-  // source file no config covers. The parsed compiler options (paths,
-  // baseUrl, moduleResolution, target …) drive the Program so module
-  // resolution follows the project's real configuration.
-  //
-  // Option fidelity (issue #44 fix F-2): `defaults` are only a fallback
-  // seed — every key a config EXPLICITLY sets (via parsed.options) wins,
-  // for every project that sets it (last config wins on conflict). Only
-  // `noEmit` and `disableSourceOfProjectReferenceRedirect` are forced:
-  // the scanner never emits and never follows project-reference output
-  // redirects. Keys no config set keep the seed, so config-less
-  // projects still analyze with deterministic ESM/Bundler defaults.
-  const rootNames = [];
   const defaults = {
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
-    noEmit: true,
     skipLibCheck: false,
     allowJs: false,
   };
-  const options = { ...defaults };
+  const drizzlePaths = drizzleAttachment.attached ? drizzleClosureMapping(drizzleClosure) : {};
+  if (!drizzlePaths) throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
+  const plans = [];
+  const configured = new Set();
+  function addPlan(configPath, fileNames, parsedOptions) {
+    const options = {...defaults, ...parsedOptions, noEmit: true, disableSourceOfProjectReferenceRedirect: true};
+    if (drizzleAttachment.attached) options.paths = {...drizzlePaths, ...options.paths};
+    const roots = new Set(fileNames);
+    for (const root of roots) configured.add(root);
+    plans.push({configPath, roots, options});
+  }
   for (const project of projects) {
-    const parsed = ts.parseJsonConfigFileContent(
-      project.raw ?? {},
-      host,
-      `/lekalo/project/${project.directory}`,
-      undefined,
-      `/lekalo/project/${project.configPath}`,
-    );
-    for (const fileName of parsed.fileNames) rootNames.push(fileName);
-    if (parsed.options && Object.keys(parsed.options).length > 0) {
-      for (const [key, value] of Object.entries(parsed.options)) {
-        options[key] = value;
-      }
-    }
+    const parsed = ts.parseJsonConfigFileContent(project.raw, host, `/lekalo/project/${project.directory}`,
+      undefined, `/lekalo/project/${project.configPath}`);
+    addPlan(project.configPath, parsed.fileNames, parsed.options);
     for (const diagnostic of parsed.errors) {
       if (index.diagnostics.length < MAX_DIAGNOSTICS) {
         index.diagnostics.push({
@@ -1601,41 +1602,20 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       }
     }
   }
-  // Forced keys: never emit, never follow project-reference redirects.
-  options.noEmit = true;
-  options.disableSourceOfProjectReferenceRedirect = true;
-  // Issue #116: map the bounded public drizzle-orm subpaths onto the
-  // embedded declaration closure. Exact mappings only — an unmapped
-  // subpath (e.g. a dialect outside the supported surface) stays
-  // unresolved and therefore unsupported, never guessed.
-  if (drizzleAttachment.attached) {
-    const drizzlePaths = drizzleClosureMapping(drizzleClosure);
-    if (drizzlePaths === null) {
-      // A closure missing an expected entry is a build fault; refuse
-      // the scan rather than resolve drizzle imports by guesswork.
-      throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
-    }
-    // Merge, never replace (issue #116 fix round): the consumer's own
-    // parsed paths mapping keeps resolving its aliases after the pin
-    // attaches; drizzle subpaths are added and the consumer wins a key
-    // conflict — the documented option-fidelity contract.
-    options.paths = { ...drizzlePaths, ...options.paths };
+  const unconfigured = manifest.sourceFiles.map(file => `/lekalo/project/${file.path}`)
+    .filter(path => !configured.has(path));
+  if (unconfigured.length || !plans.length) addPlan(null, unconfigured, {});
+  programOptions = plans.length === 1 ? plans[0].options
+    : plans.map(({configPath, options}) => ({configPath, options}));
+  const active = plans.filter(plan => plan.roots.size).sort((a, b) =>
+    (b.configPath?.split("/").length ?? 0) - (a.configPath?.split("/").length ?? 0));
+  if (!active.length) return finalizeScan(index, manifest, profile, readView, programOptions);
+  for (const plan of active) {
+    plan.program = ts.createProgram({rootNames: [...plan.roots], options: plan.options, host});
+    collectDiagnostics({ts, program: plan.program, context, index});
   }
-  // Recorded evidence of the analysis configuration (issue #44 fix F-2):
-  // tests and hosts can prove the parsed tsconfig options reached the Program.
-  programOptions = options;
-  const configured = new Set(rootNames.map((name) => name.toLowerCase()));
-  for (const file of manifest.sourceFiles) {
-    const hostName = `/lekalo/project/${file.path}`;
-    if (!configured.has(hostName.toLowerCase()) && !configured.has(file.path.toLowerCase())) {
-      rootNames.push(hostName);
-    }
-  }
-  if (rootNames.length === 0) {
-    return finalizeScan(index, manifest, profile, readView, programOptions);
-  }
-
-  const program = ts.createProgram({ rootNames, options, host });
+  index.diagnostics = [...new Map(index.diagnostics.map(row => [canonicalText(row), row])).values()];
+  const program = workspaceProgram(active);
   context.program = program;
   const checker = program.getTypeChecker();
 
@@ -1651,7 +1631,6 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   indexExports({ ts, checker, program, packageIndex, index, context });
   indexReferences({ ts, checker, program, context, index });
   indexRoutesAndTests({ ts, checker, program, context, index });
-  collectDiagnostics({ ts, program, context, index });
   collectAnySurfaces({ ts, checker, program, context, index });
 
   // Framework providers (issue #115): strictly policy-gated. With no
@@ -1833,6 +1812,21 @@ export {
  * package-scoped qualified name; every confidence is honest and
  * uncertainty in the index never becomes a fabricated success.
  */
+function scanDiagnostics(index) {
+  const rows = [
+    ...index.anyUncertainty.filter(row => row.kind !== "any-surface").map(row => ({
+      ...row, reason: ({"unresolved-import": "scan-unresolved-import",
+        "reference-evidence-overflow": "scan-reference-budget"})[row.kind] ?? "scan-uncertain-symbol",
+    })),
+    ...index.diagnostics.filter(row => row.severity === "error").map(row => ({
+      ...row, reason: ["2307", "2882"].includes(row.code) ? "scan-unresolved-import" : "scan-compiler-error",
+    })),
+  ];
+  rows.sort((a, b) => Number(b.reason === "scan-unresolved-import") - Number(a.reason === "scan-unresolved-import")
+    || utf8Compare(a.path ?? "", b.path ?? "") || (a.line ?? 0) - (b.line ?? 0));
+  return rows.length ? rows.slice(0, 8) : [{reason: "scan-uncertain-symbol"}];
+}
+
 export function scanOperation(context) {
   const { operation, profile, readView, cancellation, limits } = context;
   if (operation !== "scan") {
@@ -1856,14 +1850,14 @@ export function scanOperation(context) {
     }
     return {
       state: "failed",
-      diagnostics: [{ reason: String(error?.code ?? "scan-failed").slice(0, 64) }],
+      diagnostics: [{ reason: String(error?.code ?? "scan-failed").slice(0, 64), bound: error?.bound }],
     };
   }
   if (cancellation?.cancelled) {
     return { state: "failed", diagnostics: [{ reason: "cancelled" }] };
   }
   if (index.state !== "complete") {
-    return { state: "partial", diagnostics: [{ reason: "scan-incomplete" }] };
+    return { state: "partial", diagnostics: scanDiagnostics(index) };
   }
   if (["0.9.0", "0.9.1"].includes(context.request?.protocol_version)
     && (index.symbols.some((symbol) => symbol.memberOf !== null) || index.routes.length > 0)) {
@@ -1872,10 +1866,19 @@ export function scanOperation(context) {
     // projection complete after dropping known unrepresentable facts.
     return { state: "partial", diagnostics: [{ reason: "public-scan-surface-unrepresentable" }] };
   }
-  const nativeScan = ["1.1.0", "1.3.0"].includes(context.request?.protocol_version);
+  const nativeScan = ["1.1.0", "1.3.1"].includes(context.request?.protocol_version);
   const nativeSymbols = nativeScan ? nativeInventory(index) : [];
   if (nativeScan && (index.routes.length > 0 || !validNativeSymbols(nativeSymbols, p => typeof p === "string" && p.length <= 512 && !p.startsWith("/") && !p.includes("\\") && !p.split("/").some(s => !s || s === "." || s === "..")))) {
     return {state:"partial", diagnostics:[{reason:"native-inventory-unrepresentable"}]};
+  }
+  const nativeRoots = groupNativeRoots(nativeSymbols);
+  const filesByPath = new Map(index.inputManifest.files.map(file => [file.path, file]));
+  const referencesByModule = new Map();
+  for (const row of index.references) {
+    if (!referencesByModule.has(row.from)) referencesByModule.set(row.from, []);
+    referencesByModule.get(row.from).push({
+      target: moduleSemanticAnchor(row.to, index), role: row.role, confidence: row.confidence,
+    });
   }
   const entries = [];
   // Issue #47 (plan S8): native tests claiming a scenario identity via
@@ -1900,7 +1903,8 @@ export function scanOperation(context) {
     if (symbol.memberOf !== null) continue; // members ride their owner
     // The closed evidence slot holds eight rows. Losing further rows
     // cannot qualify as a complete public scan.
-    if (index.references.filter((row) => row.from === symbol.module).length > (nativeScan ? 256 : 8)) {
+    const references = referencesByModule.get(symbol.module) ?? [];
+    if (references.length > (nativeScan ? 256 : 8)) {
       index.anyUncertainty.push({path: symbol.module, kind: "reference-evidence-overflow", detail: "wire-reference-bound", line: symbol.line});
     }
     const detail = {
@@ -1921,18 +1925,17 @@ export function scanOperation(context) {
         detail.t = `${symbol.module}#${ids.map((id) => `lekalo:${id}`).join(",")}`;
       }
     }
-    const evidence = buildEntryEvidence(symbol, index) ?? {};
+    const evidence = {};
+    if (symbol.signature !== null) evidence.signature = symbol.signature;
+    if (nativeScan || references.length) evidence.references = nativeScan ? references : references.slice(0, 8);
     if (nativeScan) {
-      const members = ownedNativeSymbols(nativeSymbols, symbol.native);
+      const members = nativeRoots.get(symbol.native) ?? [];
       if (members.length > 256) return {state:"partial",diagnostics:[{reason:"native-inventory-bound"}]};
       evidence.native_symbols = members;
-      // The successor retains every bounded outbound module reference.
-      evidence.references = index.references.filter(r=>r.from===symbol.module).map(r=>({
-        target:moduleSemanticAnchor(r.to,index),role:r.role,confidence:r.confidence,
-      }));
+
     }
     if (nativeScan || ["0.9.0", "0.9.1"].includes(context.request?.protocol_version)) {
-      const source = index.inputManifest.files.find((file) => file.path === symbol.module);
+      const source = filesByPath.get(symbol.module);
       if (source) evidence.source_digest = `sha256:${source.digest}`;
     }
     entries.push({
@@ -2003,10 +2006,7 @@ export function scanOperation(context) {
   if (index.anyUncertainty.some(r=>!nativeScan||r.kind!=="any-surface") || errorCount > 0) {
     return {
       state: "partial",
-      diagnostics: [{
-        reason: "uncertainty-present",
-        detail: "uncertainty=" + index.anyUncertainty.length + " errors=" + errorCount,
-      }],
+      diagnostics: scanDiagnostics(index),
       evidence: internalEvidence,
     };
   }
@@ -2108,24 +2108,6 @@ function semanticProposalFor(symbol, index) {
     .map((part) => part)
     .join(".");
   return scope + "." + name;
-}
-
-/** Typed evidence rows of one symbol entry (signature + references). */
-function buildEntryEvidence(symbol, index) {
-  const references = index.references
-    .filter((row) => row.from === symbol.module)
-    .slice(0, 8)
-    .map((row) => ({
-      // The wire evidence target must be a semantic id (no slashes): a
-      // module edge target is the module's own stable semantic anchor.
-      target: moduleSemanticAnchor(row.to, index),
-      role: row.role,
-      confidence: row.confidence,
-    }));
-  const evidence = {};
-  if (symbol.signature !== null) evidence.signature = symbol.signature;
-  if (references.length > 0) evidence.references = references;
-  return Object.keys(evidence).length > 0 ? evidence : undefined;
 }
 
 /**
