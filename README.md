@@ -50,14 +50,18 @@ Install the expression generator with `cargo install --locked --path crates/expr
 
 ### Managed planner renderer
 
-For a project with a managed target named `node-typescript`, select the installed renderer in the project's `lekalo.yaml` and run `lekalo runtime lock --project .` before planning.
+For the managed target `node-typescript`, add the service to your project's `lekalo.yaml`. The file accepts JSON. Replace the script path with the absolute path to the installed renderer.
 
-```yaml
-schema: lekalo/runtime-config/v1
-components: {}
-services:
-  managed/node-typescript:
-    command: [node, /opt/lekalo-typescript/runtime/managed-render.cjs]
+```json
+{
+  "schema": "lekalo/runtime-config/v1",
+  "components": {},
+  "services": {
+    "managed/node-typescript": {
+      "command": ["node", "/opt/lekalo-typescript/runtime/managed-render.cjs"]
+    }
+  }
+}
 ```
 
-The service renders the implementation and behavioral test from the reviewed Model projections. The host verifies the plan, writes artifacts on apply, and retains the rollback data.
+Run `lekalo runtime lock --project .` before planning. The service renders the implementation and behavioral test from the reviewed Model projections. It returns the exported function name in `nativeSymbol` for ownership verification. The host verifies the plan, writes artifacts on apply, and retains the rollback data.

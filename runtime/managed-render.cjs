@@ -38,10 +38,13 @@ function render(request, requirement) {
     '// Source of truth: the pinned Lekalo Model inputs of this generation.\n';
   const hooks = extensions.filter(x => x.validated).map(x => {
     const [file, symbol = camel(x.symbol)] = x.binding.split('#');
-    return {file, symbol, check: camel(x.binding.split('#')[1] ?? x.symbol)};
+    return {file, symbol};
   });
-  const imports = dir => hooks.map(h => 'import { ' + h.symbol + ' } from "' +
-    path.relative(path.join(generatedRoot, dir), h.file) + '";\n').join('');
+  const imports = dir => hooks.map(h => {
+    const relative = path.relative(path.join(generatedRoot, dir), h.file);
+    const specifier = relative.startsWith('../') ? relative : './' + relative;
+    return 'import { ' + h.symbol + ' } from "' + specifier + '";\n';
+  }).join('');
   const members = key => fields.map(f => '  ' + f[key] + ': ' + typeName(f.type) + ';\n').join('');
   const implementation = header + '\n' + imports(layout.implementation.directory) +
     'export interface ' + interfaceName + 'Input {\n' + members('from') + '}\n\n' +
@@ -55,8 +58,8 @@ function render(request, requirement) {
     name.replaceAll('_','-') + '.ts";\n' + imports(layout.test.directory) +
     '\nassert.deepStrictEqual(\n  ' + functionName + '(' + literal(sample.input) + '),\n  ' +
     literal(sample.output) + ',\n);\n' + hooks.map(h =>
-      'assert.strictEqual(typeof ' + h.check + ', "function");\nassert.ok(' + h.check + '({}) !== undefined);\n').join('');
-  return {id, implementation, test};
+      'assert.strictEqual(typeof ' + h.symbol + ', "function");\nassert.ok(' + h.symbol + '({}) !== undefined);\n').join('');
+  return {id, nativeSymbol: functionName, implementation, test};
 }
 
 function handle(operation, input) {
