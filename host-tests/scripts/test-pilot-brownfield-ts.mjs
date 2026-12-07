@@ -97,7 +97,7 @@ try {
 
   // The scan completed through the fallback with an honest wire record.
   assert.equal(step("scan-wire").used, false, "the manifested wire scan must refuse for the monorepo fixture");
-  assert.match(String(step("scan-wire").manifestedRefusal), /^adapter\.manifest-mismatch\//);
+  assert.equal(step("scan-wire").manifestedRefusal, "target.operation-failed/scan-unresolved-import");
   const fallback = step("scan-fallback");
   assert.equal(fallback.used, true);
   assert.equal(fallback.warmByteIdentical, true);
