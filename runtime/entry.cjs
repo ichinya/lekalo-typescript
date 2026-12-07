@@ -1,4 +1,7 @@
 const {run} = require('../parser/runtime/tree-sitter/index.cjs');
 const config = require('./grammar.json');
 const httpFacts = require('./http.cjs');
-run(config, __dirname, httpFacts).catch(() => { process.exitCode = 2; });
+const {handle} = require('./managed-render.cjs');
+
+const {operations} = handle('describe', {});
+run(config, __dirname, httpFacts, {operations, handle}).catch(() => { process.exitCode = 2; });

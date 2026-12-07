@@ -8,7 +8,7 @@
     "runtime/entry.cjs"
   ],
   "libraries": {
-    "parser": "gh/ichinya/lekalo-adapter-sdk#19ac25a7e815a09caf8925960595ffe3851d584d"
+    "parser": "gh/ichinya/lekalo-adapter-sdk#add0b927bbcc6b2a308d6ceecd159f46d5097431"
   },
   "files": [
     "runtime/entry.cjs",

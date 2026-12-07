@@ -50,7 +50,19 @@ Install the expression generator with `cargo install --locked --path crates/expr
 
 ### Managed planner renderer
 
-For the managed target `node-typescript`, add the service to your project's `lekalo.yaml`. The file accepts JSON. Replace the script path with the absolute path to the installed renderer.
+Select the runtime package for the managed target in `lekalo.yaml`. The same package can also be the runtime of a source component.
+
+```json
+{
+  "schema": "lekalo/runtime-config/v1",
+  "components": {},
+  "services": {
+    "managed/node-typescript": "gh/ichinya/lekalo-typescript"
+  }
+}
+```
+
+A local package uses `path:/absolute/path/to/lekalo-typescript`. To select the standalone renderer executable, use the following configuration and replace its script path with the installed location.
 
 ```json
 {
@@ -65,3 +77,7 @@ For the managed target `node-typescript`, add the service to your project's `lek
 ```
 
 Run `lekalo runtime lock --project .` before planning. The service renders the implementation and behavioral test from the reviewed Model projections. It returns the exported function name in `nativeSymbol` for ownership verification. The host verifies the plan, writes artifacts on apply, and retains the rollback data.
+
+The managed service inspects pinned JS, JSX, TS and TSX source using its bundled Babel parser. Both inspections consume the staged `lekalo-source` file after checking its SHA-256 pin. `managed.inspectBinding` checks a named export against its local function declaration or callable initializer. Re-exporting a symbol from another file requires evidence outside those pinned bytes and is refused. `managed.inspectAdapter` reads lifecycle operations and protocol negotiation from the adapter entry. `managed.nativeSymbol` maps a semantic name such as `planner.complete_task` to `completeTask`. All three operations work with the standalone renderer file.
+
+To rebuild the renderer from `adapters/node-typescript/src/managed-render.cjs`, install the locked build dependencies with `npm ci --prefix adapters/node-typescript --ignore-scripts` and run `node adapters/node-typescript/build-managed.mjs`. Add `--check` to verify the committed artifact.
