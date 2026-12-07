@@ -40,6 +40,7 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildManaged } from './build-managed.mjs';
 import { renderCompilerClient, verifiedCompilerSources } from './compiler-client-build.mjs';
 
 const adapterRoot = dirname(fileURLToPath(import.meta.url));
@@ -415,6 +416,7 @@ async function buildArtifact() {
 }
 
 const check = process.argv.slice(2).includes("--check");
+await buildManaged(check);
 const artifact = await buildArtifact();
 const digest = "sha256:" + createHash("sha256").update(artifact, "utf8").digest("hex");
 const pins = verifiedCompilerSources().pins;
