@@ -87,6 +87,21 @@ test("scan nested workspace roots with inherited JSX options and mixed-case sour
         assert.equal(readFileSync(join(root, path)).subarray(start.byte, end.byte).toString(), "missing-dependency");
         assert.equal(readFileSync(indexPath,"utf8"), accepted);
       } finally { writeFileSync(join(root, path), sources[path]); }
+      const oversized = "app/core/src/Large.ts";
+      const fileLimit = 4 * 1024 * 1024;
+      writeFileSync(join(root, oversized), " ".repeat(fileLimit + 17));
+      try {
+        const refused = scan(launch, 1).diagnostics[0];
+        assert.equal(refused.data.code, "scan-source-budget");
+        assert.equal(refused.source.path, oversized);
+        const limit = refused.causes.find(cause => cause.id === "observed.scan-limit");
+        assert.deepEqual(limit.data, {found: fileLimit + 17, limit: fileLimit});
+        assert.equal(readFileSync(indexPath, "utf8"), accepted);
+        assert.equal(scan({...launch, exclusions: [oversized]}, 0).mode, "observed");
+        const rescanned = JSON.parse(readFileSync(indexPath, "utf8"));
+        assert.deepEqual(rescanned.native_symbols.map(row => row.path), index.native_symbols.map(row => row.path));
+      } finally { rmSync(join(root, oversized)); }
+
     });
   }
   const readView = kernel.createReadView(root, profile.readRoots, profile);
@@ -116,12 +131,14 @@ test("scan keeps compiler diagnostics and framework evidence from both configure
       compilerOptions: {strictNullChecks, paths: {hono: ["./hono.d.ts"]}, types: []},
       include: ["*.ts"],
     }));
-    writeFileSync(join(root, name, "hono.d.ts"), "export declare class Hono { get(path: string, handler: () => void): void }");
+    writeFileSync(join(root, name, "hono.d.ts"), "export declare class Hono { get(path: string, handler: () => void): void; route(path: string, child: Hono): void }");
     writeFileSync(join(root, name, "app.ts"), [
       'import {Hono} from "hono";',
+      ...(name === 'web' ? ['import {app as fromCore} from "../core/app";'] : []),
       'export const value: string = null;',
       'export const app = new Hono();',
       `app.get("/${name}", () => {});`,
+      ...(name === "web" ? ['app.route("/mount", fromCore);'] : []),
     ].join("\n"));
     readRoots.push({kind: "tree", path: name});
   }
@@ -134,6 +151,8 @@ test("scan keeps compiler diagnostics and framework evidence from both configure
     [["core/app.ts", "2322"]]);
   assert.equal(index.frameworks.hono.provider.counts.apps, 2);
   assert.equal(index.frameworks.hono.provider.counts.routes, 2);
+  assert.ok(index.frameworks.hono.records.some(row => row.path === "/mount/core"));
+  assert.ok(index.frameworks.hono.records.some(row => row.path === "/web"));
   assert.deepEqual(index.symbols.filter(row => row.qualifiedName === "value").map(row => row.module).sort(),
     ["core/app.ts", "web/app.ts"]);
 });
