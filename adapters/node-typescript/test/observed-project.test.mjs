@@ -87,6 +87,21 @@ test("scan nested workspace roots with inherited JSX options and mixed-case sour
         assert.equal(readFileSync(join(root, path)).subarray(start.byte, end.byte).toString(), "missing-dependency");
         assert.equal(readFileSync(indexPath,"utf8"), accepted);
       } finally { writeFileSync(join(root, path), sources[path]); }
+      const oversized = "app/core/src/Large.ts";
+      const fileLimit = 4 * 1024 * 1024;
+      writeFileSync(join(root, oversized), " ".repeat(fileLimit + 17));
+      try {
+        const refused = scan(launch, 1).diagnostics[0];
+        assert.equal(refused.data.code, "scan-source-budget");
+        assert.equal(refused.source.path, oversized);
+        const limit = refused.causes.find(cause => cause.id === "observed.scan-limit");
+        assert.deepEqual(limit.data, {found: fileLimit + 17, limit: fileLimit});
+        assert.equal(readFileSync(indexPath, "utf8"), accepted);
+        assert.equal(scan({...launch, exclusions: [oversized]}, 0).mode, "observed");
+        const rescanned = JSON.parse(readFileSync(indexPath, "utf8"));
+        assert.deepEqual(rescanned.native_symbols.map(row => row.path), index.native_symbols.map(row => row.path));
+      } finally { rmSync(join(root, oversized)); }
+
     });
   }
   const readView = kernel.createReadView(root, profile.readRoots, profile);
