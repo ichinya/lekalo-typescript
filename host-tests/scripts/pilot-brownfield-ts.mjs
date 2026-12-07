@@ -1073,7 +1073,7 @@ function writeReport(dir) {
 step("report", () => {
   const wire = steps.find((entry) => entry.step === "scan-wire");
   if (wire?.detail?.used === false) {
-    findings.push(`The \`lekalo scan\` wire path refused the exchange twice: the manifested committed bundle (${wire.detail.manifestedRefusal}) and the same bundle as implicit local-development (${wire.detail.localDevRefusal}). The manifest pins the profile surface and read scopes the manifested bundle may describe, and the wire's own outcome projection refuses uncertainty-bearing scans and caps every entry detail token at 128 bytes, which scoped-package monorepos and test-bearing modules exceed. The harness fell back to driving the committed kernel directly (the same derivation the committed taskhub scan generator uses) and merged the resulting document through \`observe update\`.`);
+    findings.push(`The \`lekalo scan\` wire path refused the exchange twice: the manifested committed bundle (${wire.detail.manifestedRefusal}) and the same bundle as implicit local-development (${wire.detail.localDevRefusal}). The harness fell back to driving the committed kernel directly (the same derivation the committed taskhub scan generator uses) and merged the resulting document through \`observe update\`.`);
   }
   const fallback = steps.find((entry) => entry.step === "scan-fallback");
   if (fallback?.detail?.used === true && fallback.detail.uncertaintyRows > 0) {
