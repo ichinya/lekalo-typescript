@@ -18,6 +18,7 @@ function raw(project,args) {
 function refusal(env,args,id,status='invalid') { const r=run(env.project,args,status);assert.ok(r.envelope.diagnostics.some(d=>d.id===id),JSON.stringify(r.envelope));return r; }
 
 const env = environment();
+const hostVersion = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/\[workspace.package\][\s\S]*?version = "([^"]+)"/)[1];
 const update = process.argv.includes('--update');
 try {
   const protocol=ajv.compile(read('contracts/target-protocol.schema.v0.6.4.json')),frozen=ajv.compile(read('contracts/target-protocol.schema.v0.3.2.json'));
@@ -35,7 +36,7 @@ try {
   assert.ok(live.findings.some(f=>f.ruleId==='hidden.reflective-call'));assert.equal(live.summary.verifiedEffects,0);
   // Compiler/runtime pins are part of custody, so golden producer receipts are
   // schema vectors; live receipts are always regenerated and admitted above.
-  const snapshot=clone(e);snapshot.producer.compiler=known('typescript/7.0.2');golden(`adapter-${target}`,snapshot,update);
+  const snapshot=clone(e);snapshot.producer.compiler=known('typescript/7.0.2');golden(`adapter-${target}.product-${hostVersion}`,snapshot,update);
   const duplicateBinding=clone(request);duplicateBinding.lint_request.bindings.push({...duplicateBinding.lint_request.bindings[0],symbol:'planner.edit_task_cmd'});assert.notEqual(call(duplicateBinding).status,0,'ambiguous native join is refused');
   const old=clone(request);old.protocol_version='0.3.2';assert.notEqual(call(old).status,0);
   const extra=clone(request);extra.lint_request.extra=true;assert.notEqual(call(extra).status,0);

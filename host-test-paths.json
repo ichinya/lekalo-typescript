@@ -23,6 +23,7 @@
   "tests/fixtures/ai-lint/golden/adapter-node-typescript.product-1.1.0.json",
   "tests/fixtures/ai-lint/golden/adapter-node-typescript.product-1.2.0.json",
   "tests/fixtures/ai-lint/golden/adapter-node-typescript.product-1.3.0.json",
+  "tests/fixtures/ai-lint/golden/adapter-node-typescript.product-1.3.2.json",
   "tests/fixtures/ai-lint/model/src",
   "tests/fixtures/bindings/app/src",
   "tests/fixtures/client-sdk",
