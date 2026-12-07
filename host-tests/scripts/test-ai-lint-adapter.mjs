@@ -60,6 +60,23 @@ try {
   const selected=raw(env.project,['ai-lint','--symbol','planner.focus_task',...env.args,'--scan-target',target,'--source-file',path]);assert.equal(selected.child.status,0,JSON.stringify(selected.envelope));assert.ok(selected.envelope.report.findings.some(f=>f.ruleId==='hidden.observer-write'&&f.semanticSymbol.value==='planner.focus_task'),target+' single-symbol scope retains entity mapping');
   assert.deepEqual(readFileSync(indexPath),beforeIndex,'lint retains observed index');assert.deepEqual(readFileSync(join(env.project,path)),beforeSource,'lint retains source');
   unlinkSync(indexPath);
+  // The installed collector must retain a confirmed binding through a case-preserving scan.
+  const mixedPath = 'src/Service.ts';
+  writeFileSync(join(env.project, mixedPath), bytes);
+  const mixed = {...observed, schemaVersion: 'lekalo/observed-scan/v1.3.1',
+    nativeSymbols: [], bindingEvidence: [], nativeUncertainty: [],
+    symbols: observed.symbols.map(symbol => ({...symbol, location: {...symbol.location, path: mixedPath},
+      stableKey: mixedPath + symbol.stableKey.slice(path.length)}))};
+  const mixedUpdate = raw(env.project, ['observe', 'update', '--scan', env.file('observed-mixed.json', mixed)]);
+  assert.equal(mixedUpdate.child.status, 0, JSON.stringify(mixedUpdate.envelope));
+  for (const {id} of mixed.symbols) {
+    const confirmation = raw(env.project, ['observe', 'confirm', id]);
+    assert.equal(confirmation.child.status, 0, JSON.stringify(confirmation.envelope));
+  }
+  const caseReport = run(env.project, [...env.args, '--scan-target', target, '--source-file', mixedPath, '--spans']).report;
+  assert.ok(caseReport.findings.some(f => f.ruleId === 'hidden.observer-write' && f.semanticSymbol.value === 'planner.focus_task'));
+  unlinkSync(indexPath);
+  unlinkSync(join(env.project, mixedPath));
   // R1: exactly 32/33 detector locations, through both admission paths.
   try {for(const count of [32,33]) {
     const text=Array.from({length:count},(_,i)=>`export function case${i}(obj: any, key: string) { obj[key](); }`).join('\n')+'\n';
