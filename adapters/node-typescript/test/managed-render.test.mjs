@@ -127,9 +127,16 @@ test('a path package serves managed operations and portable component rules from
   const lock = JSON.parse(readFileSync(join(project, 'lekalo.runtime.lock')));
   const service = lock.services['managed/node-typescript'];
   assert.equal(service.description.id, 'lekalo-typescript');
-  assert.deepEqual([...service.description.operations].sort(), ['check','managed.inspectAdapter','managed.inspectBinding','managed.layout','managed.nativeSymbol','managed.render']);
+  assert.deepEqual(Object.keys(service.description).sort(), ['capabilities','id','operations','rules_api','version']);
+  assert.deepEqual([...service.description.operations].sort(), ['check','managed.inspectAdapter','managed.inspectBinding','managed.layout','managed.nativeSymbol','managed.render','target.version']);
   assert.equal(service.package.digest, lock.components.app.runtime.package.digest);
   const installed = join(env.LEKALO_PACKAGE_HOME, service.package.digest.slice('sha256:'.length), 'runtime', 'entry.cjs');
+  for (const version of ['4.5', '5.0', '5.9', '7.0.2', 'es2020', 'es2024', 'esnext']) {
+    assert.deepEqual(invoke('target.version', {version}, installed, root), {version, supported: true}, version);
+  }
+  for (const version of ['4.4', '8.0', '5', 'es5']) {
+    assert.deepEqual(invoke('target.version', {version}, installed, root), {version, supported: false}, version);
+  }
   const bytes = Buffer.from('export const hook = () => true;');
   writeFileSync(join(root, 'lekalo-source'), bytes);
   const input = {path:'app/hook.ts', sourceFile:'lekalo-source', sourceDigest:'sha256:'+createHash('sha256').update(bytes).digest('hex'),
