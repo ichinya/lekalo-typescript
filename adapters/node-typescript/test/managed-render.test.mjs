@@ -127,7 +127,8 @@ test('a path package serves managed operations and portable component rules from
   const lock = JSON.parse(readFileSync(join(project, 'lekalo.runtime.lock')));
   const service = lock.services['managed/node-typescript'];
   assert.equal(service.description.id, 'lekalo-typescript');
-  assert.deepEqual(Object.keys(service.description).sort(), ['capabilities','id','operations','rules_api','version']);
+  assert.deepEqual(Object.keys(service.description).sort(), ['binding_apis','capabilities','id','operations','rules_api','version']);
+  assert.deepEqual(service.description.binding_apis, ['lekalo-typescript.queries/v1','typescript.exported-factories/v1','typescript.static-router/v1']);
   assert.deepEqual([...service.description.operations].sort(), ['check','managed.inspectAdapter','managed.inspectBinding','managed.layout','managed.nativeSymbol','managed.render','target.version']);
   assert.equal(service.package.digest, lock.components.app.runtime.package.digest);
   const installed = join(env.LEKALO_PACKAGE_HOME, service.package.digest.slice('sha256:'.length), 'runtime', 'entry.cjs');

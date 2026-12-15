@@ -35,5 +35,10 @@
     "http.routes/v1",
     "storage.tables/v1",
     "validation.schemas/v1"
+  ],
+  "binding_apis": [
+    "lekalo-typescript.queries/v1",
+    "typescript.exported-factories/v1",
+    "typescript.static-router/v1"
   ]
 }
