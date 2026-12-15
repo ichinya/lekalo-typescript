@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ichinya/lekalo
-          ref: 383afda69a3e0d61b8bc7ae1b7288d15443753c6
+          ref: 175485a1b71bc61e18cfbd0ad72531e74ec52bad
           path: .ci/scan-host
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
