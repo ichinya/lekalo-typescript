@@ -102,12 +102,19 @@ const SDK_SCHEMA_VERSION = "lekalo/client-sdk/v0.4.0";
 export function isClientSdkEvidence(document) {
   if (!isObject(document)) return false;
   if (document.schemaVersion === SDK_SCHEMA_VERSION && document.identity === SDK_IDENTITY) return true;
-  return document.schemaVersion === "lekalo/client-sdk/v0.8.0"
-    && document.identity === "dev.lekalo.client-sdk@0.8.0"
-    && document.modelRef?.modelVersion === "0.8.0"
-    && document.irRef?.identity === "dev.lekalo.ir@0.8.0"
-    && document.transportRef?.identity === "dev.lekalo.transport-http@0.8.0"
-    && [document.modelRef?.digest, document.irRef?.digest, document.transportRef?.digest].every(value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value));
+  for (const version of ["0.8.0", "1.3.6"]) {
+    if (
+      document.schemaVersion === `lekalo/client-sdk/v${version}`
+      && document.identity === `dev.lekalo.client-sdk@${version}`
+      && document.modelRef?.modelVersion === version
+      && document.irRef?.identity === `dev.lekalo.ir@${version}`
+      && document.transportRef?.identity === `dev.lekalo.transport-http@${version}`
+      && [document.modelRef?.digest, document.irRef?.digest, document.transportRef?.digest].every(value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const sha256Text = (text) =>
@@ -502,7 +509,7 @@ function renderTypescript(document) {
 
 /** The TypeScript spelling of one declared scalar mapping. */
 function tsScalarType(mapping) {
-  if (mapping === "number") return "number";
+  if (mapping === "number" || mapping === "integer") return "number";
   if (mapping === "boolean") return "boolean";
   return "string";
 }
@@ -910,6 +917,7 @@ function goHeaderIdent(name) {
 
 /** The Go spelling of one declared scalar mapping. */
 function goScalarType(mapping) {
+  if (mapping === "integer") return "int64";
   if (mapping === "number") return "float64";
   if (mapping === "boolean") return "bool";
   return "string";

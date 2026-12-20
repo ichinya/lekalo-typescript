@@ -174,7 +174,11 @@ function documentIdentity(readView, irPath) {
   if (isClientSdkEvidence(document)) {
     return "client-sdk";
   }
-  if (document.contract === "dev.lekalo.ir@0.2.16") {
+  if (
+    document.contract === "dev.lekalo.ir@0.2.16"
+    || document.contract === "dev.lekalo.ir@0.8.0"
+    || document.contract === "dev.lekalo.ir@1.3.6"
+  ) {
     return "project";
   }
   return null;
@@ -307,7 +311,7 @@ export const descriptor = {
     // extension-free describe.
     "verify.scenarios": "full",
   },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: [...ZOD_WRITE_SCOPES, ROUTE_WRITE_ROOT, ...OPENAPI_WRITE_SCOPES, ...SCENARIO_WRITE_SCOPES, ...CLIENT_SDK_WRITE_SCOPES],
   writeRoots: [CLIENT_SDK_WRITE_ROOT],
   invoke: (context) => compositeOperation(context),

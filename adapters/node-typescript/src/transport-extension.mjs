@@ -50,8 +50,17 @@ export const CLIENT_SDK_WRITE_ROOT = "src/generated/node-typescript/clients/**";
 export const TRANSPORT_READ_ROOT = ".lekalo/cache/transport";
 export const IR_READ_ROOT = ".lekalo/cache/ir";
 
-/** The exact embedded IR contract identity the join accepts. */
-const IR_IDENTITY = "dev.lekalo.ir@0.2.16";
+/** The exact embedded IR contract identities the join accepts. */
+const SUPPORTED_IR_IDENTITIES = new Set([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6",
+]);
+const SUPPORTED_TRANSPORT_SCHEMAS = new Set([
+  "lekalo/transport-http/v0.4.0",
+  "lekalo/transport-http/v0.8.0",
+  "lekalo/transport-http/v1.3.6",
+]);
 
 const sha256Text = (text) =>
   "sha256:" + createHash("sha256").update(text, "utf8").digest("hex");
@@ -86,7 +95,7 @@ export function decodeEvidence(bytes) {
     return { error: "transport-evidence-invalid" };
   }
   if (!isObject(document)) return { error: "transport-evidence-invalid" };
-  if (document.schemaVersion !== "lekalo/transport-http/v0.4.0") {
+  if (!SUPPORTED_TRANSPORT_SCHEMAS.has(document.schemaVersion)) {
     return { error: "transport-evidence-version" };
   }
   if (!Array.isArray(document.endpoints) || document.endpoints.length === 0) {
@@ -141,7 +150,7 @@ export function decodeIrEvidence(bytes) {
   } catch {
     return { error: "ir-evidence-invalid" };
   }
-  if (!isObject(document) || document.contract !== IR_IDENTITY) {
+  if (!isObject(document) || !SUPPORTED_IR_IDENTITIES.has(document.contract)) {
     return { error: "ir-evidence-version" };
   }
   if (!Array.isArray(document.definitions)) {
@@ -428,7 +437,7 @@ export function transportExtensionDescriptor() {
       [TRANSPORT_CAPABILITY]: "partial",
       [OPENAPI_CAPABILITY]: "unsupported",
     },
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     writeRoots: [ROUTE_WRITE_ROOT],
     readRoots: [TRANSPORT_READ_ROOT, IR_READ_ROOT],
     invoke: (context) => transportGenerateOperation(context),

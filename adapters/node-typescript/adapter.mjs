@@ -36151,7 +36151,16 @@ var CLIENT_SDK_EVIDENCE_DIR = ".lekalo/cache/client-sdk";
 var CLIENT_SDK_WRITE_ROOT = "src/generated/node-typescript/clients/**";
 var TRANSPORT_READ_ROOT = ".lekalo/cache/transport";
 var IR_READ_ROOT = ".lekalo/cache/ir";
-var IR_IDENTITY = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES = /* @__PURE__ */ new Set([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
+var SUPPORTED_TRANSPORT_SCHEMAS = /* @__PURE__ */ new Set([
+  "lekalo/transport-http/v0.4.0",
+  "lekalo/transport-http/v0.8.0",
+  "lekalo/transport-http/v1.3.6"
+]);
 var sha256Text3 = (text2) => "sha256:" + createHash10("sha256").update(text2, "utf8").digest("hex");
 var isObject5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var canonicalJson2 = (value) => {
@@ -36170,7 +36179,7 @@ function decodeEvidence(bytes) {
     return { error: "transport-evidence-invalid" };
   }
   if (!isObject5(document)) return { error: "transport-evidence-invalid" };
-  if (document.schemaVersion !== "lekalo/transport-http/v0.4.0") {
+  if (!SUPPORTED_TRANSPORT_SCHEMAS.has(document.schemaVersion)) {
     return { error: "transport-evidence-version" };
   }
   if (!Array.isArray(document.endpoints) || document.endpoints.length === 0) {
@@ -36213,7 +36222,7 @@ function decodeIrEvidence(bytes) {
   } catch {
     return { error: "ir-evidence-invalid" };
   }
-  if (!isObject5(document) || document.contract !== IR_IDENTITY) {
+  if (!isObject5(document) || !SUPPORTED_IR_IDENTITIES.has(document.contract)) {
     return { error: "ir-evidence-version" };
   }
   if (!Array.isArray(document.definitions)) {
@@ -36427,7 +36436,7 @@ function transportExtensionDescriptor() {
       [TRANSPORT_CAPABILITY]: "partial",
       [OPENAPI_CAPABILITY]: "unsupported"
     },
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     writeRoots: [ROUTE_WRITE_ROOT],
     readRoots: [TRANSPORT_READ_ROOT, IR_READ_ROOT],
     invoke: (context) => transportGenerateOperation(context)
@@ -36442,7 +36451,11 @@ import { createHash as createHash11 } from "node:crypto";
 
 // src/zod-map.mjs
 var MAP_CONTRACT = "lekalo/zod-map/v0.3.2";
-var IR_IDENTITY2 = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES2 = deepFreeze2([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
 var ZOD_DIR = "src/generated/node-typescript/zod";
 var UNSUPPORTED = "zod.unsupported-construct";
 var RESERVED_MODULE_IDS = deepFreeze2(["runtime", "index"]);
@@ -36720,6 +36733,8 @@ function scalarExpr(base, policy) {
       return { k: "string" };
     case "number":
       return { k: "number" };
+    case "integer":
+      return { k: "integer" };
     case "boolean":
       return { k: "boolean" };
     case "date":
@@ -37200,6 +37215,8 @@ function renderExpr(expr, indent2) {
       return `z.string()`;
     case "number":
       return `z.number().finite()`;
+    case "integer":
+      return `z.number().int()`;
     case "boolean":
       return `z.boolean()`;
     case "dateString":
@@ -37340,7 +37357,7 @@ var descriptor = {
   version: ZOD_EXTENSION_VERSION,
   operations: ["generate", "verify"],
   namedCapabilities: { "generate.zod": "full" },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: ZOD_WRITE_SCOPES,
   invoke: (context) => zodOperation(context)
 };
@@ -37359,7 +37376,7 @@ function zodOperation(context) {
       return { state: "failed", diagnostics: [{ reason: ir.refusal }] };
     }
     const inputDigest = sha256(ir.text);
-    if (ir.document.contract !== IR_IDENTITY2) {
+    if (!SUPPORTED_IR_IDENTITIES2.includes(ir.document.contract)) {
       return {
         state: "failed",
         diagnostics: [{ reason: "ir-version-unsupported" }]
@@ -37370,7 +37387,7 @@ function zodOperation(context) {
       modules: mapped.modules,
       inputDigest,
       adapterVersion: ZOD_EXTENSION_VERSION,
-      irIdentity: IR_IDENTITY2
+      irIdentity: ir.document.contract
     });
     const byteFiles = files.map((emitted) => ({
       path: emitted.path,
@@ -37496,7 +37513,11 @@ import { createHash as createHash13 } from "node:crypto";
 
 // ../node_modules/@lekalo/typescript-zod/src/zod-map.mjs
 var MAP_CONTRACT2 = "lekalo/zod-map/v0.3.2";
-var IR_IDENTITY3 = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES3 = deepFreeze3([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
 var ZOD_DIR2 = "src/generated/node-typescript/zod";
 var UNSUPPORTED2 = "zod.unsupported-construct";
 var RESERVED_MODULE_IDS2 = deepFreeze3(["runtime", "index"]);
@@ -37774,6 +37795,8 @@ function scalarExpr2(base, policy) {
       return { k: "string" };
     case "number":
       return { k: "number" };
+    case "integer":
+      return { k: "integer" };
     case "boolean":
       return { k: "boolean" };
     case "date":
@@ -38254,6 +38277,8 @@ function renderExpr2(expr, indent2) {
       return `z.string()`;
     case "number":
       return `z.number().finite()`;
+    case "integer":
+      return `z.number().int()`;
     case "boolean":
       return `z.boolean()`;
     case "dateString":
@@ -38394,7 +38419,7 @@ var descriptor2 = {
   version: ZOD_EXTENSION_VERSION2,
   operations: ["generate", "verify"],
   namedCapabilities: { "generate.zod": "full" },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: ZOD_WRITE_SCOPES2,
   invoke: (context) => zodOperation2(context)
 };
@@ -38413,7 +38438,7 @@ function zodOperation2(context) {
       return { state: "failed", diagnostics: [{ reason: ir.refusal }] };
     }
     const inputDigest = sha2562(ir.text);
-    if (ir.document.contract !== IR_IDENTITY3) {
+    if (!SUPPORTED_IR_IDENTITIES3.includes(ir.document.contract)) {
       return {
         state: "failed",
         diagnostics: [{ reason: "ir-version-unsupported" }]
@@ -38424,7 +38449,7 @@ function zodOperation2(context) {
       modules: mapped.modules,
       inputDigest,
       adapterVersion: ZOD_EXTENSION_VERSION2,
-      irIdentity: IR_IDENTITY3
+      irIdentity: ir.document.contract
     });
     const byteFiles = files.map((emitted) => ({
       path: emitted.path,
@@ -38899,7 +38924,11 @@ var GENERATOR_VERSION = "0.4.0";
 var OWNERSHIP_CONTRACT = "lekalo/openapi-map/v0.4.0";
 var OPENAPI_WRITE_SCOPES = ["docs/**"];
 var MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
-var IR_IDENTITY4 = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES4 = /* @__PURE__ */ new Set([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
 var sha256Text4 = (text2) => "sha256:" + createHash15("sha256").update(text2, "utf8").digest("hex");
 function openapiGenerateOperation(context) {
   const { request, readView } = context;
@@ -39012,7 +39041,7 @@ function decodeIrEvidenceFull(bytes) {
   } catch {
     return { error: "ir-evidence-invalid" };
   }
-  if (document.contract !== IR_IDENTITY4) {
+  if (!SUPPORTED_IR_IDENTITIES4.has(document.contract)) {
     return { error: "ir-evidence-version" };
   }
   return { value: { ...decoded.value, definitions: document.definitions } };
@@ -39520,6 +39549,8 @@ function scalarSchema(base) {
       return { type: "string" };
     case "number":
       return { type: "number" };
+    case "integer":
+      return { type: "integer" };
     case "boolean":
       return { type: "boolean" };
     case "date":
@@ -39919,7 +39950,11 @@ import { createHash as createHash16 } from "node:crypto";
 
 // src/scenario-map.mjs
 var SCENARIO_IDENTITY = "dev.lekalo.scenario-ir@0.2.16";
-var IR_IDENTITY5 = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES5 = Object.freeze([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
 var PORT_DOC_PATH = "lekalo/test-port.json";
 var OPERATION_UNRESOLVED = "scenario.operation-unresolved";
 var IR_REF_MISMATCH = "scenario.ir-ref-mismatch";
@@ -40018,7 +40053,7 @@ function mapScenario(input) {
   if (shapeRefusal) {
     return { state: "refused", refusal: shapeRefusal, scenarios: [], findings: [] };
   }
-  const irRefOk = input.ir !== null && input.ir.contract === IR_IDENTITY5 && scenario.irRef !== void 0 && scenario.irRef.digest === input.irDigest;
+  const irRefOk = input.ir !== null && SUPPORTED_IR_IDENTITIES5.includes(input.ir.contract) && scenario.irRef !== void 0 && scenario.irRef.digest === input.irDigest;
   if (!irRefOk) {
     context.findings.push({
       code: IR_REF_MISMATCH,
@@ -41483,7 +41518,7 @@ var scenarioDescriptor = {
   version: SCENARIO_EXTENSION_VERSION,
   operations: ["generate", "verify"],
   namedCapabilities: { "verify.scenarios": "full" },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: SCENARIO_WRITE_SCOPES,
   invoke: (context) => scenarioOperation(context)
 };
@@ -41782,7 +41817,12 @@ var SDK_SCHEMA_VERSION = "lekalo/client-sdk/v0.4.0";
 function isClientSdkEvidence(document) {
   if (!isObject6(document)) return false;
   if (document.schemaVersion === SDK_SCHEMA_VERSION && document.identity === SDK_IDENTITY) return true;
-  return document.schemaVersion === "lekalo/client-sdk/v0.8.0" && document.identity === "dev.lekalo.client-sdk@0.8.0" && document.modelRef?.modelVersion === "0.8.0" && document.irRef?.identity === "dev.lekalo.ir@0.8.0" && document.transportRef?.identity === "dev.lekalo.transport-http@0.8.0" && [document.modelRef?.digest, document.irRef?.digest, document.transportRef?.digest].every((value) => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value));
+  for (const version of ["0.8.0", "1.3.6"]) {
+    if (document.schemaVersion === `lekalo/client-sdk/v${version}` && document.identity === `dev.lekalo.client-sdk@${version}` && document.modelRef?.modelVersion === version && document.irRef?.identity === `dev.lekalo.ir@${version}` && document.transportRef?.identity === `dev.lekalo.transport-http@${version}` && [document.modelRef?.digest, document.irRef?.digest, document.transportRef?.digest].every((value) => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value))) {
+      return true;
+    }
+  }
+  return false;
 }
 var sha256Text5 = (text2) => "sha256:" + createHash17("sha256").update(text2, "utf8").digest("hex");
 var isObject6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -42086,7 +42126,7 @@ function renderTypescript(document) {
   return body.join("\n");
 }
 function tsScalarType(mapping) {
-  if (mapping === "number") return "number";
+  if (mapping === "number" || mapping === "integer") return "number";
   if (mapping === "boolean") return "boolean";
   return "string";
 }
@@ -42390,6 +42430,7 @@ function goHeaderIdent(name) {
   return camel.replace(/([a-z])(ID)$/, "$1ID");
 }
 function goScalarType(mapping) {
+  if (mapping === "integer") return "int64";
   if (mapping === "number") return "float64";
   if (mapping === "boolean") return "bool";
   return "string";
@@ -42688,7 +42729,7 @@ function documentIdentity(readView, irPath) {
   if (isClientSdkEvidence(document)) {
     return "client-sdk";
   }
-  if (document.contract === "dev.lekalo.ir@0.2.16") {
+  if (document.contract === "dev.lekalo.ir@0.2.16" || document.contract === "dev.lekalo.ir@0.8.0" || document.contract === "dev.lekalo.ir@1.3.6") {
     return "project";
   }
   return null;
@@ -42774,7 +42815,7 @@ var descriptor3 = {
     // extension-free describe.
     "verify.scenarios": "full"
   },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: [...ZOD_WRITE_SCOPES2, ROUTE_WRITE_ROOT, ...OPENAPI_WRITE_SCOPES, ...SCENARIO_WRITE_SCOPES, ...CLIENT_SDK_WRITE_SCOPES],
   writeRoots: [CLIENT_SDK_WRITE_ROOT2],
   invoke: (context) => compositeOperation(context)
@@ -42802,7 +42843,7 @@ __setLaunchExtensions([
     // service's selection preflight requires the adapter to declare
     // compatibility with the core IR contract version; declaring it is
     // a negotiation fact, not an IR read.
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     invoke: (context) => scanOperation(context)
   },
   {
@@ -42810,7 +42851,7 @@ __setLaunchExtensions([
     version: "0.3.2",
     operations: ["plan-native"],
     namedCapabilities: { "plan.native-gates": "full" },
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     invoke: (context) => planNativeOperation(context, context.nativePolicy ?? launchPolicy)
   },
   // The closed wire has exactly one generate operation: the Zod and

@@ -31,6 +31,11 @@ export const SCENARIO_IDENTITY = "dev.lekalo.scenario-ir@0.2.16";
 
 /** The exact accepted compiled IR contract identity. */
 export const IR_IDENTITY = "dev.lekalo.ir@0.2.16";
+export const SUPPORTED_IR_IDENTITIES = Object.freeze([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6",
+]);
 
 /** The generated scenario-test home under the generated root. */
 export const SCENARIO_TESTS_DIR = "src/generated/node-typescript/scenario-tests";
@@ -159,7 +164,7 @@ export function mapScenario(input) {
     return { state: "refused", refusal: shapeRefusal, scenarios: [], findings: [] };
   }
   const irRefOk = input.ir !== null
-    && input.ir.contract === IR_IDENTITY
+    && SUPPORTED_IR_IDENTITIES.includes(input.ir.contract)
     && scenario.irRef !== undefined
     && scenario.irRef.digest === input.irDigest;
   if (!irRefOk) {
