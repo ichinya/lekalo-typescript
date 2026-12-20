@@ -69,7 +69,7 @@ export const scenarioDescriptor = {
   version: SCENARIO_EXTENSION_VERSION,
   operations: ["generate", "verify"],
   namedCapabilities: { "verify.scenarios": "full" },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: SCENARIO_WRITE_SCOPES,
   invoke: (context) => scenarioOperation(context),
 };

@@ -839,3 +839,35 @@ test("evidence without an attachment revision refuses instead of an empty info.v
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Model/IR 1.3.6 integer scalar renders type integer in OpenAPI", () => {
+  const transport = JSON.parse(plannerEvidence);
+  transport.schemaVersion = "lekalo/transport-http/v1.3.6";
+  transport.identity = "dev.lekalo.transport-http@1.3.6";
+  transport.modelRef.modelVersion = "1.3.6";
+  transport.irRef.identity = "dev.lekalo.ir@1.3.6";
+  const ir = JSON.parse(plannerIr);
+  ir.contract = "dev.lekalo.ir@1.3.6";
+  ir.modelVersion = "1.3.6";
+  ir.definitions.find((d) => d.id === "planner.task_id").base = "integer";
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lekalo-openapi-int-")));
+  try {
+    const evidenceDir = join(root, ".lekalo", "cache", "transport");
+    const irDir = join(root, ".lekalo", "cache", "ir");
+    mkdirSync(evidenceDir, { recursive: true });
+    mkdirSync(irDir, { recursive: true });
+    writeFileSync(join(evidenceDir, "planner.json"), JSON.stringify(transport), "utf8");
+    writeFileSync(join(irDir, "planner.json"), JSON.stringify(ir), "utf8");
+    const views = viewsFor(root);
+    const outcome = run({ ...views, request: {} });
+    assert.equal(outcome.state, "complete", JSON.stringify(outcome.diagnostics ?? []));
+    const yaml = outcome.data.bodies.get("docs/openapi.yaml") ?? "";
+    assert.match(
+      yaml,
+      /"PlannerTaskId":\n\s+"type": "integer"/,
+      `integer scalar renders as OpenAPI type: integer\n${yaml}`,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

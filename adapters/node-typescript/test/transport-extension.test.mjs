@@ -103,7 +103,7 @@ test("the descriptor declares the transport capability and write root", () => {
   assert.deepEqual(descriptor.operations, ["generate"]);
   assert.equal(descriptor.namedCapabilities[TRANSPORT_CAPABILITY], "partial");
   assert.equal(descriptor.namedCapabilities["generate.openapi"], "unsupported");
-  assert.deepEqual(descriptor.acceptedIrVersions, ["0.2.16"]);
+  assert.deepEqual(descriptor.acceptedIrVersions, ["0.2.16", "0.8.0", "1.3.6"]);
   assert.deepEqual(descriptor.writeRoots, [ROUTE_WRITE_ROOT]);
   assert.deepEqual(descriptor.readRoots, [".lekalo/cache/transport", ".lekalo/cache/ir"]);
 });

@@ -46,8 +46,12 @@ export const OPENAPI_WRITE_SCOPES = ["docs/**"];
 
 /** The document byte bound (the core's export bound). */
 export const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024;
-/** The exact embedded IR contract identity the join accepts. */
-const IR_IDENTITY = "dev.lekalo.ir@0.2.16";
+/** The exact embedded IR contract identities the join accepts. */
+const SUPPORTED_IR_IDENTITIES = new Set([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6",
+]);
 
 const sha256Text = (text) =>
   "sha256:" + createHash("sha256").update(text, "utf8").digest("hex");
@@ -178,7 +182,7 @@ function decodeIrEvidenceFull(bytes) {
   } catch {
     return { error: "ir-evidence-invalid" };
   }
-  if (document.contract !== IR_IDENTITY) {
+  if (!SUPPORTED_IR_IDENTITIES.has(document.contract)) {
     return { error: "ir-evidence-version" };
   }
   return { value: { ...decoded.value, definitions: document.definitions } };
@@ -772,6 +776,8 @@ function scalarSchema(base) {
       return { type: "string" };
     case "number":
       return { type: "number" };
+    case "integer":
+      return { type: "integer" };
     case "boolean":
       return { type: "boolean" };
     case "date":

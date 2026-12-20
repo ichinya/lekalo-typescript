@@ -2696,7 +2696,11 @@ import { createHash as createHash3 } from "node:crypto";
 
 // src/zod-map.mjs
 var MAP_CONTRACT = "lekalo/zod-map/v0.3.2";
-var IR_IDENTITY = "dev.lekalo.ir@0.2.16";
+var SUPPORTED_IR_IDENTITIES = deepFreeze2([
+  "dev.lekalo.ir@0.2.16",
+  "dev.lekalo.ir@0.8.0",
+  "dev.lekalo.ir@1.3.6"
+]);
 var ZOD_DIR = "src/generated/node-typescript/zod";
 var UNSUPPORTED = "zod.unsupported-construct";
 var RESERVED_MODULE_IDS = deepFreeze2(["runtime", "index"]);
@@ -2974,6 +2978,8 @@ function scalarExpr(base, policy) {
       return { k: "string" };
     case "number":
       return { k: "number" };
+    case "integer":
+      return { k: "integer" };
     case "boolean":
       return { k: "boolean" };
     case "date":
@@ -3454,6 +3460,8 @@ function renderExpr(expr, indent) {
       return `z.string()`;
     case "number":
       return `z.number().finite()`;
+    case "integer":
+      return `z.number().int()`;
     case "boolean":
       return `z.boolean()`;
     case "dateString":
@@ -3594,7 +3602,7 @@ var descriptor = {
   version: ZOD_EXTENSION_VERSION,
   operations: ["generate", "verify"],
   namedCapabilities: { "generate.zod": "full" },
-  acceptedIrVersions: ["0.2.16"],
+  acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
   writeScopes: ZOD_WRITE_SCOPES,
   invoke: (context) => zodOperation(context)
 };
@@ -3613,7 +3621,7 @@ function zodOperation(context) {
       return { state: "failed", diagnostics: [{ reason: ir.refusal }] };
     }
     const inputDigest = sha256(ir.text);
-    if (ir.document.contract !== IR_IDENTITY) {
+    if (!SUPPORTED_IR_IDENTITIES.includes(ir.document.contract)) {
       return {
         state: "failed",
         diagnostics: [{ reason: "ir-version-unsupported" }]
@@ -3624,7 +3632,7 @@ function zodOperation(context) {
       modules: mapped.modules,
       inputDigest,
       adapterVersion: ZOD_EXTENSION_VERSION,
-      irIdentity: IR_IDENTITY
+      irIdentity: ir.document.contract
     });
     const byteFiles = files.map((emitted) => ({
       path: emitted.path,

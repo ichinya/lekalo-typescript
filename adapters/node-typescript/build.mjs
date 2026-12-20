@@ -196,7 +196,7 @@ kernel.__setLaunchExtensions([
     // service's selection preflight requires the adapter to declare
     // compatibility with the core IR contract version; declaring it is
     // a negotiation fact, not an IR read.
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     invoke: (context) => scanner.scanOperation(context),
   },
   {
@@ -204,7 +204,7 @@ kernel.__setLaunchExtensions([
     version: "0.3.2",
     operations: ["plan-native"],
     namedCapabilities: { "plan.native-gates": "full" },
-    acceptedIrVersions: ["0.2.16"],
+    acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
     invoke: (context) =>
       nativeGate.planNativeOperation(context, context.nativePolicy ?? nativeGate.launchPolicy),
   },
