@@ -25320,6 +25320,50 @@ var families = /* @__PURE__ */ new Set(["class", "interface", "enum", "type-alia
 var text = (s, max) => typeof s === "string" && [...s].length > 0 && [...s].length <= max && !/[\u0000-\u001f\u007f-\u009f]/u.test(s);
 var digest2 = (s) => typeof s === "string" && /^sha256:[0-9a-f]{64}$/.test(s);
 var compare = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+var MAX_NATIVE_INVENTORY = 1e4;
+var MAX_NATIVE_SUBTREE = 256;
+function findNativeInventoryBound(rows) {
+  if (!Array.isArray(rows)) return null;
+  if (rows.length > MAX_NATIVE_INVENTORY) {
+    const first = rows.find((r) => r && typeof r.path === "string");
+    return {
+      found: rows.length,
+      limit: MAX_NATIVE_INVENTORY,
+      path: first?.path ?? null,
+      line: Number.isSafeInteger(first?.line) ? first.line : 0
+    };
+  }
+  const all = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== "object" || typeof row.native !== "string") return null;
+    all.set(row.native, row);
+  }
+  const owners = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    const seen = /* @__PURE__ */ new Set();
+    let current = row;
+    while (current.member_of !== void 0) {
+      if (seen.size >= 64 || seen.has(current.native)) return null;
+      seen.add(current.native);
+      const owner = all.get(current.member_of);
+      if (!owner) return null;
+      current = owner;
+    }
+    owners.set(current.native, (owners.get(current.native) ?? 0) + 1);
+  }
+  for (const [nativeKey, count] of owners) {
+    if (count > MAX_NATIVE_SUBTREE) {
+      const owner = all.get(nativeKey);
+      return {
+        found: count,
+        limit: MAX_NATIVE_SUBTREE,
+        path: typeof owner?.path === "string" ? owner.path : null,
+        line: Number.isSafeInteger(owner?.line) ? owner.line : 0
+      };
+    }
+  }
+  return null;
+}
 function validNativeSymbols(rows, isLogicalPath2) {
   if (!Array.isArray(rows) || rows.length > 1e4) return false;
   const all = /* @__PURE__ */ new Map();
@@ -27218,7 +27262,8 @@ function projectOutcome(request, outcome) {
     if (request.operation === "scan") {
       for (const row of outcome.diagnostics ?? []) {
         if (row.bound && Number.isSafeInteger(row.bound.found) && Number.isSafeInteger(row.bound.limit)) {
-          detail.push(`bytes:${row.bound.found}:${row.bound.limit}`);
+          const tag = row.bound.kind === "bound" ? "bound" : "bytes";
+          detail.push(`${tag}:${row.bound.found}:${row.bound.limit}`);
         } else if (isReadPath(row.path)) {
           const digest3 = createHash2("sha256").update(row.path, "utf8").digest("hex");
           const span = Number.isSafeInteger(row.column) && row.column > 0 && row.column <= 4194304 && Number.isSafeInteger(row.width) && row.width > 0 && row.width <= 128 ? `.${row.column}.${row.width}` : "";
@@ -34901,6 +34946,23 @@ function scanOperation(context) {
   }
   const nativeScan = ["1.1.0", "1.3.1"].includes(context.request?.protocol_version);
   const nativeSymbols = nativeScan ? nativeInventory(index) : [];
+  const inventoryBound = nativeScan ? findNativeInventoryBound(nativeSymbols) : null;
+  if (inventoryBound) {
+    return {
+      state: "partial",
+      diagnostics: [
+        ...inventoryBound.path ? [{
+          reason: "native-inventory-bound",
+          path: inventoryBound.path,
+          line: inventoryBound.line
+        }] : [],
+        {
+          reason: "native-inventory-bound",
+          bound: { kind: "bound", found: inventoryBound.found, limit: inventoryBound.limit }
+        }
+      ]
+    };
+  }
   if (nativeScan && (index.routes.length > 0 || !validNativeSymbols(nativeSymbols, (p) => typeof p === "string" && p.length <= 512 && !p.startsWith("/") && !p.includes("\\") && !p.split("/").some((s) => !s || s === "." || s === "..")))) {
     return { state: "partial", diagnostics: [{ reason: "native-inventory-unrepresentable" }] };
   }
@@ -34950,19 +35012,61 @@ function scanOperation(context) {
     if (nativeScan || references.length) evidence.references = nativeScan ? references : references.slice(0, 8);
     if (nativeScan) {
       const members = nativeRoots.get(symbol.native) ?? [];
-      if (members.length > 256) return { state: "partial", diagnostics: [{ reason: "native-inventory-bound" }] };
+      if (members.length > MAX_NATIVE_SUBTREE) {
+        return {
+          state: "partial",
+          diagnostics: [
+            { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+            { reason: "native-inventory-bound", bound: { kind: "bound", found: members.length, limit: MAX_NATIVE_SUBTREE } }
+          ]
+        };
+      }
       evidence.native_symbols = members;
     }
     if (nativeScan || ["0.9.0", "0.9.1"].includes(context.request?.protocol_version)) {
       const source = filesByPath.get(symbol.module);
       if (source) evidence.source_digest = `sha256:${source.digest}`;
     }
+    const detailText = JSON.stringify(detail);
+    const maxDetailLen = !context.request?.protocol_version || ["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(context.request.protocol_version) ? 2048 : 128;
+    if ([...detailText].length > maxDetailLen) {
+      return {
+        state: "partial",
+        diagnostics: [
+          { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+          { reason: "native-inventory-bound", bound: { kind: "bound", found: [...detailText].length, limit: maxDetailLen } }
+        ]
+      };
+    }
+    const hasEvidence = Object.keys(evidence).length > 0;
+    if (hasEvidence) {
+      const maxEvidenceBytes = nativeScan ? 512 * 1024 : 4096;
+      const evidenceBytes = canonicalText(evidence).length;
+      if (evidenceBytes > maxEvidenceBytes) {
+        return {
+          state: "partial",
+          diagnostics: [
+            { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+            { reason: "native-inventory-bound", bound: { kind: "bytes", found: evidenceBytes, limit: maxEvidenceBytes } }
+          ]
+        };
+      }
+    }
     entries.push({
       path: symbol.module,
       kind: "entity",
-      detail: JSON.stringify(detail),
-      ...Object.keys(evidence).length > 0 ? { evidence } : {}
+      detail: detailText,
+      ...hasEvidence ? { evidence } : {}
     });
+  }
+  if (entries.length > MAX_NATIVE_INVENTORY) {
+    return {
+      state: "partial",
+      diagnostics: [
+        { reason: "native-inventory-bound", path: entries[MAX_NATIVE_INVENTORY]?.path ?? entries[0]?.path, line: 0 },
+        { reason: "native-inventory-bound", bound: { kind: "bound", found: entries.length, limit: MAX_NATIVE_INVENTORY } }
+      ]
+    };
   }
   for (const absent of lekaloCarrierlessModules(lekaloIdsByModule.byModule, moduleSeen)) {
     index.anyUncertainty.push({
