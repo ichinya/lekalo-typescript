@@ -2161,7 +2161,8 @@ function projectOutcome(request, outcome) {
     if (request.operation === "scan") {
       for (const row of outcome.diagnostics ?? []) {
         if (row.bound && Number.isSafeInteger(row.bound.found) && Number.isSafeInteger(row.bound.limit)) {
-          detail.push(`bytes:${row.bound.found}:${row.bound.limit}`);
+          const tag = row.bound.kind === "bound" ? "bound" : "bytes";
+          detail.push(`${tag}:${row.bound.found}:${row.bound.limit}`);
         } else if (isReadPath(row.path)) {
           const digest3 = createHash2("sha256").update(row.path, "utf8").digest("hex");
           const span = Number.isSafeInteger(row.column) && row.column > 0 && row.column <= 4194304 && Number.isSafeInteger(row.width) && row.width > 0 && row.width <= 128 ? `.${row.column}.${row.width}` : "";

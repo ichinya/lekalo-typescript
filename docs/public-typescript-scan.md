@@ -63,11 +63,12 @@ data. Compiler probes reuse bytes already read during this scan.
 Set `provenance.disposition` to `user-confirmed` for an explicitly confirmed
 project profile, `public-fixture` for public test data or `unconfirmed`.
 With `--json`, `target.operation-failed.data.code` distinguishes unresolved
-imports, compiler errors, reference limits, source limits and uncertain
+imports, compiler errors, reference limits, source limits, inventory bounds and uncertain
 symbols. For located refusals, inspect the diagnostic's `source`,
 `related_locations` and `causes`. The source range identifies an unresolved
-import or call when the compiler supplies its position. For an input byte limit, the cause
-reports `found` and `limit` in bytes.
+import, call or offending root declaration when the scanner supplies its position.
+For an input byte limit or native inventory bound (`scan-inventory-bound`), the
+`observed.scan-limit` cause reports `found` and `limit`.
 
 Negotiated protocol `1.3.1` binds the selected compiler and carries top-level binding proposals and the
 complete bounded native declaration forest, including class/interface

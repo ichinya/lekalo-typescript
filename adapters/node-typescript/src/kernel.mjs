@@ -2324,7 +2324,8 @@ function projectOutcome(request, outcome) {
     if (request.operation === "scan") {
       for (const row of outcome.diagnostics ?? []) {
         if (row.bound && Number.isSafeInteger(row.bound.found) && Number.isSafeInteger(row.bound.limit)) {
-          detail.push(`bytes:${row.bound.found}:${row.bound.limit}`);
+          const tag = row.bound.kind === "bound" ? "bound" : "bytes";
+          detail.push(`${tag}:${row.bound.found}:${row.bound.limit}`);
         } else if (isReadPath(row.path)) {
           // The host resolves this digest against its own admitted file inventory.
           const digest = createHash("sha256").update(row.path, "utf8").digest("hex");

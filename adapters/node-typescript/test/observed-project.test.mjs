@@ -181,3 +181,103 @@ test("lint preserves mixed-case sources in negotiated evidence and keeps lowerca
   }
   assert.throws(() => request("src/Service.ts", "1.1.0"), /lint-request-order-path/);
 });
+
+test("issue #32: subtree exceeding 256 native declarations emits scan-inventory-bound with file location and found/limit", async t => {
+  const root = mkdtempSync(join(tmpdir(), "lekalo-inventory-bound-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  mkdirSync(join(root, "src"));
+  const mkIface = (n) => [
+    "// header comment",
+    "",
+    "export interface BigIface {",
+    ...Array.from({length: n}, (_, i) => `  p${i}: number;`),
+    "}",
+  ].join("\n");
+  const {__lekaloKernel: kernel, __lekaloScanner: scanner} = await loadAdapter();
+  const profile = kernel.validateResolvedProjectProfile({
+    id: "standalone",
+    target: "node-typescript",
+    mode: "observed",
+    readRoots: [{kind: "tree", path: "src"}],
+    exclusions: [],
+    provenance: {origin: "declared", revision: "fixture", disposition: "public-fixture"},
+  });
+  const req = kernel.validateRequestObject({
+    protocol: "lekalo.target/v1",
+    protocol_version: "1.3.1",
+    request_id: "req-" + "1".repeat(64),
+    operation: "scan",
+    target: "node-typescript",
+    profile: "standalone",
+    project_root: ".",
+  });
+
+  // N = 255 -> 256 nodes (root + 255 properties): within bound, succeeds.
+  writeFileSync(join(root, "src/big.ts"), mkIface(255));
+  const okOutcome = scanner.scanOperation({
+    operation: "scan",
+    request: req,
+    profile,
+    readView: Object.assign(kernel.createReadView(root, profile.readRoots, profile), {permittedProjectRoot: root}),
+    limits: {},
+  });
+  assert.equal(okOutcome.state, "complete");
+  assert.equal(okOutcome.data.entries.length, 1);
+
+  // N = 256 -> 257 nodes (root + 256 properties): refuses with native-inventory-bound + location + bound.
+  writeFileSync(join(root, "src/big.ts"), mkIface(256));
+  const overOutcome = scanner.scanOperation({
+    operation: "scan",
+    request: req,
+    profile,
+    readView: Object.assign(kernel.createReadView(root, profile.readRoots, profile), {permittedProjectRoot: root}),
+    limits: {},
+  });
+  assert.equal(overOutcome.state, "partial");
+  assert.equal(overOutcome.diagnostics[0].reason, "native-inventory-bound");
+  assert.equal(overOutcome.diagnostics[0].path, "src/big.ts");
+  assert.equal(overOutcome.diagnostics[0].line, 3);
+  assert.deepEqual(overOutcome.diagnostics[1].bound, {kind: "bound", found: 257, limit: 256});
+
+  // Wire projection carries outcome-partial-native-inventory-bound + hashed path:line + bound:257:256.
+  const {response} = kernel.createKernel({
+    resolvedProjectProfile: profile,
+    extensionRegistry: [{
+      id: "typescript-symbol-scanner",
+      version: "0.3.1",
+      operations: ["scan"],
+      namedCapabilities: {"scan.symbols": "full"},
+      acceptedIrVersions: ["0.2.16", "0.8.0", "1.3.6"],
+      invoke: (context) => scanner.scanOperation(context),
+    }],
+  }).dispatch(req, {permittedProjectRoot: root});
+  assert.equal(response.status, "error");
+  assert.equal(response.error.code, "outcome-partial-native-inventory-bound");
+  assert.equal(response.error.partial, true);
+  assert.ok(Array.isArray(response.error.detail));
+  assert.ok(response.error.detail.includes("bound:257:256"), String(response.error.detail));
+  assert.ok(response.error.detail.some(row => row.startsWith("native-inventory-bound:") && row.endsWith(":3")), String(response.error.detail));
+
+  // If the real host CLI binary is present, verify end-to-end LEK-TGT-009 code is scan-inventory-bound.
+  const bin = process.env.LEKALO_OBSERVED_TEST_BIN;
+  if (bin) {
+    const cli = (args, expected = 0) => {
+      const run = spawnSync(bin, ["--json", ...args], {cwd: root, encoding: "utf8", env: {...process.env, LEKALO_PROJECT: undefined}});
+      assert.equal(run.status, expected, run.stderr || run.stdout);
+      return JSON.parse(run.stdout || run.stderr);
+    };
+    cli(["init", "--adopt", "--project-id", "probe", "--project", "."]);
+    cli(["module", "new", "probe", "--project", "."]);
+    const launch = {id: "standalone", mode: "observed", target: "node-typescript", readRoots: [{kind: "tree", path: "src"}], exclusions: [], provenance: profile.provenance};
+    const res = cli(["scan", "--target", "node-typescript", "--profile", "standalone", "--project", ".",
+      process.execPath, fileURLToPath(new URL("../adapter.mjs", import.meta.url)),
+      "--lekalo-project-profile-json", JSON.stringify(launch)], 1);
+    assert.equal(res.diagnostics[0].code, "LEK-TGT-009");
+    assert.equal(res.diagnostics[0].data.code, "scan-inventory-bound");
+    if (res.diagnostics[0].source) {
+      assert.equal(res.diagnostics[0].source.path, "src/big.ts");
+      const limitCause = res.diagnostics[0].causes.find(c => c.id === "observed.scan-limit");
+      assert.deepEqual(limitCause?.data, {found: 257, limit: 256});
+    }
+  }
+});

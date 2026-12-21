@@ -45,7 +45,14 @@ import {
   resolveDrizzleAttachment,
 } from "@lekalo/typescript-drizzle/drizzle-evidence.mjs";
 import { HONO_PROVIDER_ID, scanHonoProvider } from "@lekalo/typescript-hono/hono-scanner.mjs";
-import {nativeInventory, groupNativeRoots, validNativeSymbols} from "./native-symbols.mjs";
+import {
+  MAX_NATIVE_INVENTORY,
+  MAX_NATIVE_SUBTREE,
+  findNativeInventoryBound,
+  nativeInventory,
+  groupNativeRoots,
+  validNativeSymbols,
+} from "./native-symbols.mjs";
 
 // ---------------------------------------------------------------------------
 // 1. Bounds, domains, and small utilities.
@@ -2061,6 +2068,23 @@ export function scanOperation(context) {
   }
   const nativeScan = ["1.1.0", "1.3.1"].includes(context.request?.protocol_version);
   const nativeSymbols = nativeScan ? nativeInventory(index) : [];
+  const inventoryBound = nativeScan ? findNativeInventoryBound(nativeSymbols) : null;
+  if (inventoryBound) {
+    return {
+      state: "partial",
+      diagnostics: [
+        ...(inventoryBound.path ? [{
+          reason: "native-inventory-bound",
+          path: inventoryBound.path,
+          line: inventoryBound.line,
+        }] : []),
+        {
+          reason: "native-inventory-bound",
+          bound: { kind: "bound", found: inventoryBound.found, limit: inventoryBound.limit },
+        },
+      ],
+    };
+  }
   if (nativeScan && (index.routes.length > 0 || !validNativeSymbols(nativeSymbols, p => typeof p === "string" && p.length <= 512 && !p.startsWith("/") && !p.includes("\\") && !p.split("/").some(s => !s || s === "." || s === "..")))) {
     return {state:"partial", diagnostics:[{reason:"native-inventory-unrepresentable"}]};
   }
@@ -2123,20 +2147,61 @@ export function scanOperation(context) {
     if (nativeScan || references.length) evidence.references = nativeScan ? references : references.slice(0, 8);
     if (nativeScan) {
       const members = nativeRoots.get(symbol.native) ?? [];
-      if (members.length > 256) return {state:"partial",diagnostics:[{reason:"native-inventory-bound"}]};
+      if (members.length > MAX_NATIVE_SUBTREE) {
+        return {
+          state: "partial",
+          diagnostics: [
+            { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+            { reason: "native-inventory-bound", bound: { kind: "bound", found: members.length, limit: MAX_NATIVE_SUBTREE } },
+          ],
+        };
+      }
       evidence.native_symbols = members;
-
     }
     if (nativeScan || ["0.9.0", "0.9.1"].includes(context.request?.protocol_version)) {
       const source = filesByPath.get(symbol.module);
       if (source) evidence.source_digest = `sha256:${source.digest}`;
     }
+    const detailText = JSON.stringify(detail);
+    const maxDetailLen = !context.request?.protocol_version || ["0.9.0", "0.9.1", "1.1.0", "1.3.1"].includes(context.request.protocol_version) ? 2048 : 128;
+    if ([...detailText].length > maxDetailLen) {
+      return {
+        state: "partial",
+        diagnostics: [
+          { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+          { reason: "native-inventory-bound", bound: { kind: "bound", found: [...detailText].length, limit: maxDetailLen } },
+        ],
+      };
+    }
+    const hasEvidence = Object.keys(evidence).length > 0;
+    if (hasEvidence) {
+      const maxEvidenceBytes = nativeScan ? 512 * 1024 : 4096;
+      const evidenceBytes = canonicalText(evidence).length;
+      if (evidenceBytes > maxEvidenceBytes) {
+        return {
+          state: "partial",
+          diagnostics: [
+            { reason: "native-inventory-bound", path: symbol.module, line: symbol.line },
+            { reason: "native-inventory-bound", bound: { kind: "bytes", found: evidenceBytes, limit: maxEvidenceBytes } },
+          ],
+        };
+      }
+    }
     entries.push({
       path: symbol.module,
       kind: "entity",
-      detail: JSON.stringify(detail),
-      ...(Object.keys(evidence).length > 0 ? {evidence} : {}),
+      detail: detailText,
+      ...(hasEvidence ? {evidence} : {}),
     });
+  }
+  if (entries.length > MAX_NATIVE_INVENTORY) {
+    return {
+      state: "partial",
+      diagnostics: [
+        { reason: "native-inventory-bound", path: entries[MAX_NATIVE_INVENTORY]?.path ?? entries[0]?.path, line: 0 },
+        { reason: "native-inventory-bound", bound: { kind: "bound", found: entries.length, limit: MAX_NATIVE_INVENTORY } },
+      ],
+    };
   }
   // Review R-4: a claiming module with no top-level symbol has no
   // carrier for its `t` slot, so its claims would silently never reach
