@@ -334,6 +334,29 @@ test("lexical root violations cover the closed refusal taxonomy", () => {
   assert.equal(lexicalRootViolation("src"), null);
   assert.equal(lexicalRootViolation("src/deep/file.ts"), null);
   assert.equal(lexicalRootViolation("test"), null);
+  // Scoped npm read roots & `@` path segments (synced with lekalo#332).
+  assert.equal(lexicalRootViolation("node_modules/@scope/pkg"), null);
+  assert.equal(lexicalRootViolation("node_modules/@types/node/index.d.ts"), null);
+  assert.equal(lexicalRootViolation("assets/logo@2x.png"), null);
+  for (const bad of ["@", "@.", "@..", "@@", "@-bad", "pkg@", "node_modules/@scope/a@b@", "node_modules/@scope/pkg~1"]) {
+    assert.notEqual(lexicalRootViolation(bad), null, `invalid scoped read root ${JSON.stringify(bad)} must refuse`);
+  }
+  // Write scopes remain strictly portable (no `@`).
+  assert.equal(isScope("node_modules/@scope/**"), false);
+  assert.equal(isLogicalPath("node_modules/@scope/pkg"), false);
+  assert.equal(isScopeSegment("@scope"), false);
+
+  const scopedProfile = validateResolvedProjectProfile({
+    ...projectProfile(),
+    readRoots: [
+      ...projectProfile().readRoots,
+      { path: "node_modules/@scope/pkg", kind: "tree" },
+      { path: "node_modules/@scope/tsconfig/base.json", kind: "file" },
+    ],
+    exclusions: ["node_modules/@scope/ignored/**", "node_modules/@scope/skip"],
+  });
+  assert.ok(scopedProfile.readRoots.some((r) => r.scope === "node_modules/@scope/pkg/**"));
+  assert.ok(scopedProfile.readRoots.some((r) => r.scope === "node_modules/@scope/tsconfig/base.json"));
 });
 
 // ---------------------------------------------------------------------------

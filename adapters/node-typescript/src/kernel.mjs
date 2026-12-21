@@ -369,17 +369,51 @@ export function isLogicalPath(value) {
   return Boolean(parts) && parts.every((segment) => segment !== "**" && isScopeSegment(segment));
 }
 
-// Source paths preserve their spelling. Write scopes keep their portable grammar.
+// Source paths preserve their spelling and admit npm-style scoped `@` tokens
+// (issues #229, #332). Write scopes keep their strictly portable grammar.
 function asciiFold(value) {
   return typeof value === "string" ? value.replace(/[A-Z]/g, c => c.toLowerCase()) : value;
 }
 
+function isReadScopeSegment(segment) {
+  if (typeof segment !== "string" || !segment.includes("@")) {
+    return isScopeSegment(segment);
+  }
+  if (segment.length < 2
+    || segment.length > 64
+    || segment.includes("@@")
+    || segment.startsWith("@.")
+    || segment.startsWith("@-")
+    || segment.endsWith(".")
+    || segment.endsWith("@")
+    || segment.endsWith(" ")
+    || /~\d/.test(segment)
+    || isDriveOrScheme(segment)
+    || isDosDevice(segment.replaceAll("@", "x"))) {
+    return false;
+  }
+  return segment.startsWith("@")
+    ? /^@[a-z0-9_][a-z0-9._@-]*$/.test(segment)
+    : /^[a-z0-9._][a-z0-9._@-]*$/.test(segment);
+}
+
 function isReadPath(value) {
-  return isLogicalPath(asciiFold(value));
+  const parts = logicalSegments(asciiFold(value));
+  return Boolean(parts) && parts.every((segment) => segment !== "**" && isReadScopeSegment(segment));
+}
+
+function isReadScope(value) {
+  const parts = logicalSegments(asciiFold(value));
+  if (!parts) {
+    return false;
+  }
+  const recursive = parts[parts.length - 1] === "**";
+  const head = recursive ? parts.slice(0, -1) : parts;
+  return head.length >= 1 && head.every(isReadScopeSegment);
 }
 
 function readScopeCovers(scope, path) {
-  return isScope(asciiFold(scope)) && isReadPath(path) && coversSegments(scope, path);
+  return isReadScope(scope) && isReadPath(path) && coversSegments(scope, path);
 }
 
 function logicalSegments(value) {
@@ -1475,7 +1509,7 @@ export function validateResolvedProjectProfile(candidate) {
       // with or without the /** tail — bare names are simply the
       // concise spelling of the same subtree exclusion.
       if (typeof exclusion !== "string"
-        || !(isScope(asciiFold(exclusion)) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
+        || !(isReadScope(exclusion) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
         invalid("exclusions entries");
       }
     }

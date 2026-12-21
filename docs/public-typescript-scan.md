@@ -40,7 +40,11 @@ With target protocol 1.3.1, the package opts into the scan profile's explicit
 and trees `app/core/src` and `app/web/src`. Include referenced project
 configs (for example `tsconfig.app.json`) and their full `extends` chains.
 For a base provided by an npm package, grant its required files in
-`node_modules`, including package metadata used for resolution. The scanner
+`node_modules`, including package metadata used for resolution. Read roots
+and exclusions admit scoped npm segments such as `node_modules/@scope/pkg`
+(while write scopes retain their stricter portable grammar); files under
+`node_modules` supply compiler resolution context without emitting project
+symbols. The scanner
 analyzes each project using its own compiler options. Nested packages use the longest matching
 package root. The host checks described roots against the caller's grant
 before staging the read-only project view.
@@ -82,9 +86,11 @@ Changing the profile id or adding undeclared read scopes refuses before a
 scan can update the accepted index. Unknown imports, incomplete evidence,
 over-budget references and unrepresentable output remain refusals.
 Protocol `1.1.0` can preserve `any-surface` type uncertainty explicitly,
-with the exact source digest. A complete declaration inventory does not
+with the exact source digest — including calls on `any`-typed receivers
+(for example after `Array.isArray(readonly T[])` narrows a readonly array
+to `any[]` under standard TypeScript libs). A complete declaration inventory does not
 establish complete type evidence or native correctness. Unresolved imports,
-other incomplete evidence and compiler errors still refuse.
+genuine unresolved calls, other incomplete evidence and compiler errors still refuse.
 
 ## Adopt and bind
 

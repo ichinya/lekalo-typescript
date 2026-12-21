@@ -239,3 +239,34 @@ test("the runner fake attaches independently and its counters stay zero on refus
   assert.deepEqual(calls, [], "the runner must never start when a root failed");
   dispose(root);
 });
+
+test("scoped npm read roots resolve physically and honor scoped exclusions", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { createReadView } = await import("../main.mjs");
+  const { project, root } = materializeFixtureProject("roots-scoped-npm");
+  try {
+    mkdirSync(join(project, "node_modules/@scope/pkg"), { recursive: true });
+    mkdirSync(join(project, "node_modules/@scope/ignored"), { recursive: true });
+    writeFileSync(join(project, "node_modules/@scope/pkg/index.d.ts"), "export declare const ok: number;\n");
+    writeFileSync(join(project, "node_modules/@scope/ignored/secret.d.ts"), "export declare const hidden: number;\n");
+    const profile = validateResolvedProjectProfile({
+      ...projectProfile(),
+      readRoots: [
+        ...projectProfile().readRoots,
+        { path: "node_modules/@scope/pkg", kind: "tree" },
+        { path: "node_modules/@scope/ignored", kind: "tree" },
+      ],
+      exclusions: ["node_modules/@scope/ignored/**"],
+    });
+    const roots = resolveReadRoots(project, profile);
+    assert.ok(roots.some((r) => r.scope === "node_modules/@scope/pkg/**"));
+    const view = createReadView(project, roots, profile);
+    assert.equal(view.canRead("node_modules/@scope/pkg/index.d.ts"), true);
+    assert.equal(view.canRead("node_modules/@scope/ignored/secret.d.ts"), false);
+    assert.match(view.readFile("node_modules/@scope/pkg/index.d.ts").toString("utf8"), /export declare const ok/);
+    assert.throws(() => view.readFile("node_modules/@scope/ignored/secret.d.ts"), (error) => error.code === "read-denied");
+  } finally {
+    dispose(root);
+  }
+});

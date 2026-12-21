@@ -521,11 +521,30 @@ function isLogicalPath(value) {
 function asciiFold(value) {
   return typeof value === "string" ? value.replace(/[A-Z]/g, (c) => c.toLowerCase()) : value;
 }
+function isReadScopeSegment(segment) {
+  if (typeof segment !== "string" || !segment.includes("@")) {
+    return isScopeSegment(segment);
+  }
+  if (segment.length < 2 || segment.length > 64 || segment.includes("@@") || segment.startsWith("@.") || segment.startsWith("@-") || segment.endsWith(".") || segment.endsWith("@") || segment.endsWith(" ") || /~\d/.test(segment) || isDriveOrScheme(segment) || isDosDevice(segment.replaceAll("@", "x"))) {
+    return false;
+  }
+  return segment.startsWith("@") ? /^@[a-z0-9_][a-z0-9._@-]*$/.test(segment) : /^[a-z0-9._][a-z0-9._@-]*$/.test(segment);
+}
 function isReadPath(value) {
-  return isLogicalPath(asciiFold(value));
+  const parts = logicalSegments(asciiFold(value));
+  return Boolean(parts) && parts.every((segment) => segment !== "**" && isReadScopeSegment(segment));
+}
+function isReadScope(value) {
+  const parts = logicalSegments(asciiFold(value));
+  if (!parts) {
+    return false;
+  }
+  const recursive = parts[parts.length - 1] === "**";
+  const head = recursive ? parts.slice(0, -1) : parts;
+  return head.length >= 1 && head.every(isReadScopeSegment);
 }
 function readScopeCovers(scope, path) {
-  return isScope(asciiFold(scope)) && isReadPath(path) && coversSegments(scope, path);
+  return isReadScope(scope) && isReadPath(path) && coversSegments(scope, path);
 }
 function logicalSegments(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) {
@@ -1494,7 +1513,7 @@ function validateResolvedProjectProfile(candidate) {
       invalid("exclusions");
     }
     for (const exclusion of candidate.exclusions) {
-      if (typeof exclusion !== "string" || !(isScope(asciiFold(exclusion)) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
+      if (typeof exclusion !== "string" || !(isReadScope(exclusion) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
         invalid("exclusions entries");
       }
     }

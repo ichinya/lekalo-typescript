@@ -24441,6 +24441,21 @@ var checkerOwners = /* @__PURE__ */ new WeakMap();
 var logical = (name) => String(name).replaceAll("\\", "/").replace(/^[a-z]:\/(?=lekalo\/)/i, "/");
 var absolute = (name) => logical(name).startsWith("/") ? logical(name) : `/lekalo/project/${logical(name)}`;
 var hostSession = null;
+var MODIFIER_FLAG_MAP = /* @__PURE__ */ new Map([
+  [ast_exports.SyntaxKind.ExportKeyword, ast_exports.ModifierFlags.Export ?? 0],
+  [ast_exports.SyntaxKind.DeclareKeyword, ast_exports.ModifierFlags.Ambient ?? 0],
+  [ast_exports.SyntaxKind.PublicKeyword, ast_exports.ModifierFlags.Public ?? 0],
+  [ast_exports.SyntaxKind.PrivateKeyword, ast_exports.ModifierFlags.Private ?? 0],
+  [ast_exports.SyntaxKind.ProtectedKeyword, ast_exports.ModifierFlags.Protected ?? 0],
+  [ast_exports.SyntaxKind.StaticKeyword, ast_exports.ModifierFlags.Static ?? 0],
+  [ast_exports.SyntaxKind.ReadonlyKeyword, ast_exports.ModifierFlags.Readonly ?? 0],
+  [ast_exports.SyntaxKind.AbstractKeyword, ast_exports.ModifierFlags.Abstract ?? 0],
+  [ast_exports.SyntaxKind.AsyncKeyword, ast_exports.ModifierFlags.Async ?? 0],
+  [ast_exports.SyntaxKind.DefaultKeyword, ast_exports.ModifierFlags.Default ?? 0],
+  [ast_exports.SyntaxKind.ConstKeyword, ast_exports.ModifierFlags.Const ?? 0],
+  [ast_exports.SyntaxKind.OverrideKeyword, ast_exports.ModifierFlags.Override ?? 0]
+]);
+var OPTIONAL_MODIFIER_FLAG = ast_exports.ModifierFlags.Optional ?? 0;
 function configureCompilerSession(argv) {
   const positions = argv.flatMap((value2, index) => value2 === "--lekalo-compiler-session-json" ? [index] : []);
   if (positions.length === 0) return null;
@@ -24543,22 +24558,8 @@ function createCompiler(apiFactory = (options) => {
     forEachChild: (node, callback) => node.forEachChild(callback),
     getCombinedModifierFlags(node) {
       let flags = 0;
-      const kinds = {
-        ExportKeyword: "Export",
-        DeclareKeyword: "Ambient",
-        PublicKeyword: "Public",
-        PrivateKeyword: "Private",
-        ProtectedKeyword: "Protected",
-        StaticKeyword: "Static",
-        ReadonlyKeyword: "Readonly",
-        AbstractKeyword: "Abstract",
-        AsyncKeyword: "Async",
-        DefaultKeyword: "Default",
-        ConstKeyword: "Const",
-        OverrideKeyword: "Override"
-      };
-      for (const modifier of node.modifiers ?? []) flags |= ast_exports.ModifierFlags[kinds[ast_exports.SyntaxKind[modifier.kind]]] ?? 0;
-      if (node.questionToken) flags |= ast_exports.ModifierFlags.Optional ?? 0;
+      for (const modifier of node.modifiers ?? []) flags |= MODIFIER_FLAG_MAP.get(modifier.kind) ?? 0;
+      if (node.questionToken) flags |= OPTIONAL_MODIFIER_FLAG;
       return flags;
     },
     getJSDocCommentsAndTags: (node) => node.jsDoc ?? [],
@@ -24621,9 +24622,10 @@ function createCompiler(apiFactory = (options) => {
       });
       const program = project.program, checker = legacyChecker(project, logical);
       checker.getIndexTypeOfType = (type, kind) => checker.getIndexInfosOfType(type).find((info) => info.keyType.flags & (kind === 0 ? TypeFlags.String : TypeFlags.Number))?.type;
+      let sourceFilesCache = null;
       const result = {
         getCompilerOptions: () => options,
-        getSourceFiles: () => program.getSourceFileNames().map((name) => sourceFile(program, name)),
+        getSourceFiles: () => [...sourceFilesCache ??= program.getSourceFileNames().map((name) => sourceFile(program, name))],
         getSourceFile: (name) => sourceFile(program, absolute(name)),
         getTypeChecker: () => checker,
         isSourceFileDefaultLibrary: (file4) => program.isSourceFileDefaultLibrary(file4),
@@ -24651,11 +24653,52 @@ function createCompiler(apiFactory = (options) => {
   };
   return ts2;
 }
+var FIELD_METHODS = Object.freeze({
+  symbol: "getSymbol",
+  aliasSymbol: "getAliasSymbol",
+  parent: "getParent",
+  target: "getTarget",
+  types: "getTypes",
+  parameters: "getParameters",
+  typeParameters: "getTypeParameters",
+  aliasTypeArguments: "getAliasTypeArguments",
+  thisParameter: "getThisParameter",
+  members: "getMembers",
+  exports: "getExports"
+});
+var CACHED_RAW_FIELDS = /* @__PURE__ */ new Set(["declarations", "valueDeclaration", "declaration"]);
+var BATCH_CHUNK_SIZE = 512;
+var EMPTY_ARRAY = Object.freeze([]);
+var CAN_HAVE_SIGNATURES = TypeFlags.StructuredOrInstantiable;
 function legacyChecker(project, logical2) {
-  const proxies = /* @__PURE__ */ new WeakMap(), originals = /* @__PURE__ */ new WeakMap();
+  const rawChecker = project.checker;
+  const proxies = /* @__PURE__ */ new WeakMap(), originals = /* @__PURE__ */ new WeakMap(), normalizedFiles = /* @__PURE__ */ new WeakSet();
+  const fieldCache = /* @__PURE__ */ new WeakMap();
+  const symbolAtLocationCache = /* @__PURE__ */ new WeakMap();
+  const typeAtLocationCache = /* @__PURE__ */ new WeakMap();
+  const typeOfSymbolCache = /* @__PURE__ */ new WeakMap();
+  const typeOfSymbolAtLocationCache = /* @__PURE__ */ new WeakMap();
+  const declaredTypeOfSymbolCache = /* @__PURE__ */ new WeakMap();
+  const aliasedSymbolCache = /* @__PURE__ */ new WeakMap();
+  const exportsOfModuleCache = /* @__PURE__ */ new WeakMap();
+  const propertiesOfTypeCache = /* @__PURE__ */ new WeakMap();
+  const callSignaturesCache = /* @__PURE__ */ new WeakMap();
+  const constructSignaturesCache = /* @__PURE__ */ new WeakMap();
+  const returnTypeOfSignatureCache = /* @__PURE__ */ new WeakMap();
+  const resolvedSignatureCache = /* @__PURE__ */ new WeakMap();
+  const indexInfosOfTypeCache = /* @__PURE__ */ new WeakMap();
+  const baseTypesCache = /* @__PURE__ */ new WeakMap();
+  const typeArgumentsCache = /* @__PURE__ */ new WeakMap();
+  const typeToStringCache = /* @__PURE__ */ new WeakMap();
+  const docCommentCache = /* @__PURE__ */ new WeakMap();
   const normalizeNode = (node) => {
     const file4 = node?.getSourceFile?.();
-    if (file4 && file4.fileName !== logical2(file4.fileName)) Object.defineProperty(file4, "fileName", { value: logical2(file4.fileName), configurable: true });
+    if (file4 && !normalizedFiles.has(file4)) {
+      normalizedFiles.add(file4);
+      if (file4.fileName !== logical2(file4.fileName)) {
+        Object.defineProperty(file4, "fileName", { value: logical2(file4.fileName), configurable: true });
+      }
+    }
     return node;
   };
   const unwrap = (value) => Array.isArray(value) ? value.map(unwrap) : originals.get(value) ?? value;
@@ -24666,40 +24709,213 @@ function legacyChecker(project, logical2) {
     if (Array.isArray(value)) return value.map(wrap);
     if (value instanceof Map) return new Map([...value].map(([key, item]) => [key, wrap(item)]));
     if (proxies.has(value)) return proxies.get(value);
+    const isChecker = value === rawChecker;
     const proxy = new Proxy(value, { get(raw, property) {
+      if (property === "flags" || property === "id" || property === "name" || property === "value" || property === "objectFlags" || property === "intrinsicName") return raw[property];
+      if (isChecker && Object.hasOwn(checkerMethods, property)) return checkerMethods[property];
       if (property === "getName") return () => raw.name;
       if (property === "getFlags") return () => raw.flags;
-      if (property === "getDeclarations") return () => wrap(raw.declarations);
-      if (property === "getProperties" && raw.isObjectType) return () => wrap(project.checker.getPropertiesOfType(raw));
-      const fieldMethods = {
-        symbol: "getSymbol",
-        aliasSymbol: "getAliasSymbol",
-        parent: "getParent",
-        target: "getTarget",
-        types: "getTypes",
-        parameters: "getParameters",
-        typeParameters: "getTypeParameters",
-        aliasTypeArguments: "getAliasTypeArguments",
-        thisParameter: "getThisParameter",
-        members: "getMembers",
-        exports: "getExports"
-      };
-      if (fieldMethods[property] && typeof raw[fieldMethods[property]] === "function") return wrap(raw[fieldMethods[property]]());
-      if (property === "typeArguments" && raw.isTypeReference?.()) return wrap(project.checker.getTypeArguments(raw));
+      if (property === "getDeclarations") return () => getCachedRawField(raw, "declarations");
+      if (property === "getProperties" && raw.isObjectType) return () => cachedPropertiesOfType(raw);
+      if (CACHED_RAW_FIELDS.has(property)) return getCachedRawField(raw, property);
+      const fieldMethod = Object.hasOwn(FIELD_METHODS, property) ? FIELD_METHODS[property] : void 0;
+      if (fieldMethod && typeof raw[fieldMethod] === "function") return getCachedFieldMethod(raw, property, fieldMethod);
+      if (property === "typeArguments" && raw.isTypeReference?.()) return cachedTypeArguments(raw);
       if (property === "isUnion") return () => raw.isUnionType();
       if (property === "isIntersection") return () => raw.isIntersectionType();
       if (property === "isStringLiteral") return () => raw.isStringLiteralType();
       if (property === "isNumberLiteral") return () => raw.isNumberLiteralType();
-      if (property === "getDocumentationComment") return () => [{ text: raw.getDocumentationComment(project.checker) }];
+      if (property === "getDocumentationComment") return () => [{ text: cachedDocComment(raw) }];
       const result = Reflect.get(raw, property, raw);
       return typeof result === "function" ? (...args) => wrap(result.apply(raw, args.map(unwrap))) : wrap(result);
     } });
     proxies.set(value, proxy);
     originals.set(proxy, value);
-    if (value !== project.checker) checkerOwners.set(proxy, checker);
+    if (!isChecker) checkerOwners.set(proxy, checker);
     return proxy;
   };
-  const checker = wrap(project.checker);
+  const getFieldBucket = (raw) => {
+    let bucket = fieldCache.get(raw);
+    if (!bucket) {
+      bucket = /* @__PURE__ */ Object.create(null);
+      fieldCache.set(raw, bucket);
+    }
+    return bucket;
+  };
+  const getCachedRawField = (raw, property) => {
+    const bucket = getFieldBucket(raw);
+    if (property in bucket) return bucket[property];
+    const resolved = wrap(Reflect.get(raw, property, raw));
+    bucket[property] = resolved;
+    return resolved;
+  };
+  const getCachedFieldMethod = (raw, property, method) => {
+    const bucket = getFieldBucket(raw);
+    if (property in bucket) return bucket[property];
+    const resolved = wrap(raw[method]());
+    bucket[property] = resolved;
+    return resolved;
+  };
+  const cachedSingle = (cache, rawArg, compute) => {
+    if (!rawArg || typeof rawArg !== "object") return wrap(compute(rawArg));
+    if (cache.has(rawArg)) return cache.get(rawArg);
+    const resolved = wrap(compute(rawArg));
+    cache.set(rawArg, resolved);
+    return resolved;
+  };
+  const cachedPropertiesOfType = (rawType) => cachedSingle(propertiesOfTypeCache, rawType, (arg) => rawChecker.getPropertiesOfType(arg));
+  const cachedTypeArguments = (rawType) => cachedSingle(typeArgumentsCache, rawType, (arg) => rawChecker.getTypeArguments(arg));
+  const cachedDocComment = (rawSymbol) => {
+    if (!rawSymbol || typeof rawSymbol !== "object") return rawSymbol?.getDocumentationComment?.(rawChecker);
+    if (docCommentCache.has(rawSymbol)) return docCommentCache.get(rawSymbol);
+    const resolved = rawSymbol.getDocumentationComment(rawChecker);
+    docCommentCache.set(rawSymbol, resolved);
+    return resolved;
+  };
+  const prefetchBatch = (items, cache, singleCall, batchCall) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const missing = [];
+    const queued = /* @__PURE__ */ new Set();
+    for (const item of items) {
+      const rawItem = unwrap(item);
+      if (!rawItem || typeof rawItem !== "object" || cache.has(rawItem) || queued.has(rawItem)) continue;
+      queued.add(rawItem);
+      missing.push(rawItem);
+    }
+    if (missing.length === 0) return;
+    if (missing.length === 1) {
+      cache.set(missing[0], wrap(singleCall(missing[0])));
+      return;
+    }
+    for (let i = 0; i < missing.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = missing.slice(i, i + BATCH_CHUNK_SIZE);
+      const results = batchCall(chunk);
+      for (let j = 0; j < chunk.length; j += 1) {
+        cache.set(chunk[j], wrap(results[j]));
+      }
+    }
+  };
+  const checkerMethods = {
+    getSymbolAtLocation(nodeOrNodes) {
+      if (Array.isArray(nodeOrNodes)) {
+        prefetchBatch(nodeOrNodes, symbolAtLocationCache, (n) => rawChecker.getSymbolAtLocation(n), (c) => rawChecker.getSymbolAtLocation(c));
+        return nodeOrNodes.map((node) => {
+          const rawNode = unwrap(node);
+          return rawNode && typeof rawNode === "object" ? symbolAtLocationCache.get(rawNode) : void 0;
+        });
+      }
+      return cachedSingle(symbolAtLocationCache, unwrap(nodeOrNodes), (arg) => rawChecker.getSymbolAtLocation(arg));
+    },
+    getTypeAtLocation(nodeOrNodes) {
+      if (Array.isArray(nodeOrNodes)) {
+        prefetchBatch(nodeOrNodes, typeAtLocationCache, (n) => rawChecker.getTypeAtLocation(n), (c) => rawChecker.getTypeAtLocation(c));
+        return nodeOrNodes.map((node) => {
+          const rawNode = unwrap(node);
+          return rawNode && typeof rawNode === "object" ? typeAtLocationCache.get(rawNode) : void 0;
+        });
+      }
+      return cachedSingle(typeAtLocationCache, unwrap(nodeOrNodes), (arg) => rawChecker.getTypeAtLocation(arg));
+    },
+    getTypeOfSymbol(symbolOrSymbols) {
+      if (Array.isArray(symbolOrSymbols)) {
+        prefetchBatch(symbolOrSymbols, typeOfSymbolCache, (s) => rawChecker.getTypeOfSymbol(s), (c) => rawChecker.getTypeOfSymbol(c));
+        return symbolOrSymbols.map((symbol) => {
+          const rawSymbol = unwrap(symbol);
+          return rawSymbol && typeof rawSymbol === "object" ? typeOfSymbolCache.get(rawSymbol) : void 0;
+        });
+      }
+      return cachedSingle(typeOfSymbolCache, unwrap(symbolOrSymbols), (arg) => rawChecker.getTypeOfSymbol(arg));
+    },
+    getTypeOfSymbolAtLocation(symbol, location) {
+      const rawSymbol = unwrap(symbol), rawLocation = unwrap(location);
+      if (!rawSymbol || typeof rawSymbol !== "object" || !rawLocation || typeof rawLocation !== "object") {
+        return wrap(rawChecker.getTypeOfSymbolAtLocation(rawSymbol, rawLocation));
+      }
+      let byLocation = typeOfSymbolAtLocationCache.get(rawSymbol);
+      if (!byLocation) {
+        byLocation = /* @__PURE__ */ new WeakMap();
+        typeOfSymbolAtLocationCache.set(rawSymbol, byLocation);
+      }
+      if (byLocation.has(rawLocation)) return byLocation.get(rawLocation);
+      const resolved = wrap(rawChecker.getTypeOfSymbolAtLocation(rawSymbol, rawLocation));
+      byLocation.set(rawLocation, resolved);
+      return resolved;
+    },
+    getDeclaredTypeOfSymbol(symbol) {
+      return cachedSingle(declaredTypeOfSymbolCache, unwrap(symbol), (arg) => rawChecker.getDeclaredTypeOfSymbol(arg));
+    },
+    getAliasedSymbol(symbol) {
+      return cachedSingle(aliasedSymbolCache, unwrap(symbol), (arg) => rawChecker.getAliasedSymbol(arg));
+    },
+    getExportsOfModule(symbol) {
+      return cachedSingle(exportsOfModuleCache, unwrap(symbol), (arg) => rawChecker.getExportsOfModule(arg));
+    },
+    getPropertiesOfType(type) {
+      return cachedPropertiesOfType(unwrap(type));
+    },
+    getSignaturesOfType(type, kind) {
+      const rawType = unwrap(type);
+      if (rawType && typeof rawType.flags === "number" && (rawType.flags & CAN_HAVE_SIGNATURES) === 0) {
+        return EMPTY_ARRAY;
+      }
+      if (kind === SignatureKind.Call) {
+        return cachedSingle(callSignaturesCache, rawType, (arg) => rawChecker.getSignaturesOfType(arg, kind));
+      }
+      if (kind === SignatureKind.Construct) {
+        return cachedSingle(constructSignaturesCache, rawType, (arg) => rawChecker.getSignaturesOfType(arg, kind));
+      }
+      return wrap(rawChecker.getSignaturesOfType(rawType, kind));
+    },
+    getReturnTypeOfSignature(signature) {
+      return cachedSingle(returnTypeOfSignatureCache, unwrap(signature), (arg) => rawChecker.getReturnTypeOfSignature(arg));
+    },
+    getResolvedSignature(node) {
+      return cachedSingle(resolvedSignatureCache, unwrap(node), (arg) => rawChecker.getResolvedSignature(arg));
+    },
+    getIndexInfosOfType(type) {
+      return cachedSingle(indexInfosOfTypeCache, unwrap(type), (arg) => rawChecker.getIndexInfosOfType(arg));
+    },
+    getBaseTypes(type) {
+      return cachedSingle(baseTypesCache, unwrap(type), (arg) => rawChecker.getBaseTypes(arg));
+    },
+    getTypeArguments(type) {
+      return cachedTypeArguments(unwrap(type));
+    },
+    typeToString(type, enclosing, flags) {
+      const rawType = unwrap(type);
+      if (enclosing === void 0 && rawType && typeof rawType === "object") {
+        let byFlags = typeToStringCache.get(rawType);
+        if (!byFlags) {
+          byFlags = /* @__PURE__ */ new Map();
+          typeToStringCache.set(rawType, byFlags);
+        }
+        const key = flags ?? 0;
+        if (byFlags.has(key)) return byFlags.get(key);
+        const resolved = rawChecker.typeToString(rawType, void 0, flags);
+        byFlags.set(key, resolved);
+        return resolved;
+      }
+      return rawChecker.typeToString(rawType, unwrap(enclosing), flags);
+    },
+    getDocumentationCommentOfSymbol(symbol) {
+      const rawSymbol = unwrap(symbol);
+      if (!rawSymbol || typeof rawSymbol !== "object") return rawChecker.getDocumentationCommentOfSymbol(rawSymbol);
+      if (docCommentCache.has(rawSymbol)) return docCommentCache.get(rawSymbol);
+      const resolved = rawChecker.getDocumentationCommentOfSymbol(rawSymbol);
+      docCommentCache.set(rawSymbol, resolved);
+      return resolved;
+    },
+    __prefetchSymbolsAtLocations(nodes) {
+      prefetchBatch(nodes, symbolAtLocationCache, (n) => rawChecker.getSymbolAtLocation(n), (c) => rawChecker.getSymbolAtLocation(c));
+    },
+    __prefetchTypesAtLocations(nodes) {
+      prefetchBatch(nodes, typeAtLocationCache, (n) => rawChecker.getTypeAtLocation(n), (c) => rawChecker.getTypeAtLocation(c));
+    },
+    __prefetchTypesOfSymbols(symbols) {
+      prefetchBatch(symbols, typeOfSymbolCache, (s) => rawChecker.getTypeOfSymbol(s), (c) => rawChecker.getTypeOfSymbol(c));
+    }
+  };
+  const checker = wrap(rawChecker);
   return checker;
 }
 function workspaceProgram(projects) {
@@ -24733,6 +24949,23 @@ function workspaceProgram(projects) {
     return symbol;
   }
   const checker = new Proxy({}, { get(_, method) {
+    if (method === "__prefetchSymbolsAtLocations" || method === "__prefetchTypesAtLocations" || method === "__prefetchTypesOfSymbols") {
+      return (items) => {
+        if (!Array.isArray(items) || items.length === 0) return;
+        const grouped = /* @__PURE__ */ new Map();
+        for (const item of items) {
+          const delegate = checkerOwners.get(item) ?? owner(item)?.getTypeChecker();
+          if (!delegate) continue;
+          let bucket = grouped.get(delegate);
+          if (!bucket) {
+            bucket = [];
+            grouped.set(delegate, bucket);
+          }
+          bucket.push(item);
+        }
+        for (const [delegate, bucket] of grouped) delegate[method]?.(bucket);
+      };
+    }
     return (value, ...args) => {
       const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
       const result = delegate[method](value, ...args);
@@ -25345,11 +25578,30 @@ function isLogicalPath(value) {
 function asciiFold(value) {
   return typeof value === "string" ? value.replace(/[A-Z]/g, (c) => c.toLowerCase()) : value;
 }
+function isReadScopeSegment(segment) {
+  if (typeof segment !== "string" || !segment.includes("@")) {
+    return isScopeSegment(segment);
+  }
+  if (segment.length < 2 || segment.length > 64 || segment.includes("@@") || segment.startsWith("@.") || segment.startsWith("@-") || segment.endsWith(".") || segment.endsWith("@") || segment.endsWith(" ") || /~\d/.test(segment) || isDriveOrScheme(segment) || isDosDevice(segment.replaceAll("@", "x"))) {
+    return false;
+  }
+  return segment.startsWith("@") ? /^@[a-z0-9_][a-z0-9._@-]*$/.test(segment) : /^[a-z0-9._][a-z0-9._@-]*$/.test(segment);
+}
 function isReadPath(value) {
-  return isLogicalPath(asciiFold(value));
+  const parts = logicalSegments(asciiFold(value));
+  return Boolean(parts) && parts.every((segment) => segment !== "**" && isReadScopeSegment(segment));
+}
+function isReadScope(value) {
+  const parts = logicalSegments(asciiFold(value));
+  if (!parts) {
+    return false;
+  }
+  const recursive = parts[parts.length - 1] === "**";
+  const head = recursive ? parts.slice(0, -1) : parts;
+  return head.length >= 1 && head.every(isReadScopeSegment);
 }
 function readScopeCovers(scope, path) {
-  return isScope(asciiFold(scope)) && isReadPath(path) && coversSegments(scope, path);
+  return isReadScope(scope) && isReadPath(path) && coversSegments(scope, path);
 }
 function logicalSegments(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 512) {
@@ -26318,7 +26570,7 @@ function validateResolvedProjectProfile(candidate) {
       invalid("exclusions");
     }
     for (const exclusion of candidate.exclusions) {
-      if (typeof exclusion !== "string" || !(isScope(asciiFold(exclusion)) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
+      if (typeof exclusion !== "string" || !(isReadScope(exclusion) && exclusion.endsWith("/**") || isReadPath(exclusion))) {
         invalid("exclusions entries");
       }
     }
@@ -33083,6 +33335,9 @@ var DRIZZLE_DEPS_PREFIX = "/lekalo/deps/";
 function isEmbeddedLibBase(fileName) {
   return /^lib(\..+)?\.d\.ts$/.test(fileName.split("/").pop());
 }
+function isNodeModulesPath(logicalPath) {
+  return typeof logicalPath === "string" && logicalPath.split("/").includes("node_modules");
+}
 function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -33574,7 +33829,7 @@ function nativeIdentityTuple({ locator, modulePath, qualifiedName, family, slot 
 function nativeId(tuple) {
   return `ts1-${sha256Hex4(canonicalText(tuple))}`;
 }
-function signatureGraphOfSymbol({ ts: ts2, checker, symbol, program, depthBudget, context }) {
+function buildSignatureGraph({ ts: ts2, checker, symbol, program, context }) {
   const stableName = (value) => {
     if (!/^__@.*@\d+$/.test(value.name)) return value.name;
     const declaration = value.declarations?.find((d) => d.name?.kind === ts2.SyntaxKind.ComputedPropertyName);
@@ -33594,27 +33849,28 @@ function signatureGraphOfSymbol({ ts: ts2, checker, symbol, program, depthBudget
       if (seen.has(id)) return { kind: "anchor" };
       seen.add(id);
     }
-    if (type2.flags & ts2.TypeFlags.Any) return { kind: "any" };
-    if (type2.flags & ts2.TypeFlags.Unknown) return { kind: "unknown" };
-    if (type2.flags & ts2.TypeFlags.Never) return { kind: "never" };
-    if (type2.flags & ts2.TypeFlags.Void) return { kind: "void" };
-    if (type2.flags & ts2.TypeFlags.Undefined) return { kind: "undefined" };
-    if (type2.flags & ts2.TypeFlags.Null) return { kind: "null" };
-    if (type2.flags & ts2.TypeFlags.BooleanLiteral || type2.flags & ts2.TypeFlags.Boolean) {
+    const flags = type2.flags;
+    if (flags & ts2.TypeFlags.Any) return { kind: "any" };
+    if (flags & ts2.TypeFlags.Unknown) return { kind: "unknown" };
+    if (flags & ts2.TypeFlags.Never) return { kind: "never" };
+    if (flags & ts2.TypeFlags.Void) return { kind: "void" };
+    if (flags & ts2.TypeFlags.Undefined) return { kind: "undefined" };
+    if (flags & ts2.TypeFlags.Null) return { kind: "null" };
+    if (flags & ts2.TypeFlags.BooleanLiteral || flags & ts2.TypeFlags.Boolean) {
       return { kind: "boolean" };
     }
-    if (type2.flags & ts2.TypeFlags.NumberLiteral || type2.flags & ts2.TypeFlags.Number) {
+    if (flags & ts2.TypeFlags.NumberLiteral || flags & ts2.TypeFlags.Number) {
       return { kind: "number" };
     }
-    if (type2.flags & ts2.TypeFlags.StringLiteral) {
+    if (flags & ts2.TypeFlags.StringLiteral) {
       return { kind: "string-literal", value: String(type2.value ?? "") };
     }
-    if (type2.flags & ts2.TypeFlags.String) return { kind: "string" };
-    if (type2.flags & ts2.TypeFlags.BigInt) return { kind: "bigint" };
-    if (type2.flags & ts2.TypeFlags.ESSymbol) return { kind: "symbol" };
-    if (type2.flags & ts2.TypeFlags.Union || type2.flags & ts2.TypeFlags.Intersection) {
-      const members = (type2.types ?? []).map((member) => visit(member, depth + 1)).sort((left, right) => utf8Compare(canonicalText(left), canonicalText(right)));
-      return { kind: type2.flags & ts2.TypeFlags.Union ? "union" : "intersection", members };
+    if (flags & ts2.TypeFlags.String) return { kind: "string" };
+    if (flags & ts2.TypeFlags.BigInt) return { kind: "bigint" };
+    if (flags & ts2.TypeFlags.ESSymbol) return { kind: "symbol" };
+    if (flags & ts2.TypeFlags.Union || flags & ts2.TypeFlags.Intersection) {
+      const members2 = (type2.types ?? []).map((member) => visit(member, depth + 1)).sort((left, right) => utf8Compare(canonicalText(left), canonicalText(right)));
+      return { kind: flags & ts2.TypeFlags.Union ? "union" : "intersection", members: members2 };
     }
     const reference = {
       kind: "reference",
@@ -33623,42 +33879,94 @@ function signatureGraphOfSymbol({ ts: ts2, checker, symbol, program, depthBudget
     };
     return reference;
   };
-  const callGraph = (signatures) => signatures.map((signature) => {
-    const parameters = signature.parameters.map((parameter) => {
-      const declaration = parameter.valueDeclaration;
-      const optional = Boolean(declaration && (ts2.getCombinedModifierFlags(declaration) & ts2.ModifierFlags.Optional || declaration?.questionToken || declaration?.initializer));
-      const isRest = Boolean(declaration && declaration.dotDotDotToken);
-      return {
-        name: parameter.name,
-        optional,
-        rest: isRest,
-        type: visit(checker.getTypeOfSymbolAtLocation(parameter, declaration ?? signature.declaration), 0)
-      };
+  const callGraph = (signatures) => {
+    if (signatures.length > 0 && checker.__prefetchTypesOfSymbols) {
+      const paramSymbols = [];
+      for (const signature of signatures) {
+        for (const parameter of signature.parameters) {
+          if (parameter.valueDeclaration) paramSymbols.push(parameter);
+        }
+      }
+      if (paramSymbols.length > 1) checker.__prefetchTypesOfSymbols(paramSymbols);
+    }
+    return signatures.map((signature) => {
+      const parameters = signature.parameters.map((parameter) => {
+        const declaration = parameter.valueDeclaration;
+        const optional = Boolean(declaration && (ts2.getCombinedModifierFlags(declaration) & ts2.ModifierFlags.Optional || declaration?.questionToken || declaration?.initializer));
+        const isRest = Boolean(declaration && declaration.dotDotDotToken);
+        const paramType = (declaration ? checker.getTypeOfSymbol(parameter) : void 0) ?? checker.getTypeOfSymbolAtLocation(parameter, declaration ?? signature.declaration);
+        return {
+          name: parameter.name,
+          optional,
+          rest: isRest,
+          type: visit(paramType, 0)
+        };
+      });
+      const returnType = visit(checker.getReturnTypeOfSignature(signature), 0);
+      const async = Boolean(signature.declaration?.modifiers?.some(
+        (modifier) => modifier.kind === ts2.SyntaxKind.AsyncKeyword
+      ));
+      return { parameters, returnType: async ? { kind: "promise", value: returnType } : returnType, async };
     });
-    const returnType = visit(checker.getReturnTypeOfSignature(signature), 0);
-    const async = Boolean(signature.declaration?.modifiers?.some(
-      (modifier) => modifier.kind === ts2.SyntaxKind.AsyncKeyword
-    ));
-    return { parameters, returnType: async ? { kind: "promise", value: returnType } : returnType, async };
-  });
+  };
+  const hasOwnDecl = Boolean(symbol.declarations?.length);
   const location = symbol.declarations?.[0] ?? program.getSourceFiles()[0];
-  const valueType = checker.getTypeOfSymbolAtLocation(symbol, location);
+  const valueType = (hasOwnDecl ? checker.getTypeOfSymbol(symbol) : void 0) ?? checker.getTypeOfSymbolAtLocation(symbol, location);
   const type = symbol.flags & (ts2.SymbolFlags.Interface | ts2.SymbolFlags.TypeAlias | ts2.SymbolFlags.Class | ts2.SymbolFlags.Enum) ? checker.getDeclaredTypeOfSymbol(symbol) : valueType;
+  const cacheByType = context?.signatureDigestCache;
+  if (cacheByType && type && typeof type === "object" && valueType && typeof valueType === "object") {
+    const cached = cacheByType.get(type)?.get(valueType);
+    if (cached !== void 0) return { graph: null, digest: cached };
+  }
   const callSignatures = checker.getSignaturesOfType(type, ts2.SignatureKind.Call);
   const constructSignatures = checker.getSignaturesOfType(valueType, ts2.SignatureKind.Construct);
+  let usedLocationFallback = false;
+  const members = (type.flags & ts2.TypeFlags.Object) === 0 ? [] : checker.getPropertiesOfType(type);
+  if (members.length > 1 && checker.__prefetchTypesOfSymbols) {
+    const ownMembers = [];
+    for (const member of members) {
+      if (member.valueDeclaration ?? member.declarations?.[0]) ownMembers.push(member);
+    }
+    if (ownMembers.length > 1) checker.__prefetchTypesOfSymbols(ownMembers);
+  }
   const graph = {
     policy: SIGNATURE_POLICY_VERSION,
     value: visit(type, 0),
     call: callGraph(callSignatures),
     construct: callGraph(constructSignatures),
-    properties: (type.flags & ts2.TypeFlags.Object) === 0 ? [] : checker.getPropertiesOfType(type).map((member) => ({
-      name: stableName(member),
-      type: visit(checker.getTypeOfSymbolAtLocation(member, member.valueDeclaration ?? member.declarations?.[0] ?? location), 0),
-      call: callGraph(checker.getSignaturesOfType(checker.getTypeOfSymbolAtLocation(member, member.valueDeclaration ?? member.declarations?.[0] ?? location), ts2.SignatureKind.Call)),
-      optional: Boolean(member.declarations?.[0]?.questionToken)
-    })).sort((left, right) => utf8Compare(left.name, right.name))
+    properties: members.map((member) => {
+      const ownLocation = member.valueDeclaration ?? member.declarations?.[0];
+      if (!ownLocation) usedLocationFallback = true;
+      const memberType = (ownLocation ? checker.getTypeOfSymbol(member) : void 0) ?? checker.getTypeOfSymbolAtLocation(member, ownLocation ?? location);
+      return {
+        name: stableName(member),
+        type: visit(memberType, 0),
+        call: callGraph(checker.getSignaturesOfType(memberType, ts2.SignatureKind.Call)),
+        optional: Boolean(member.declarations?.[0]?.questionToken)
+      };
+    }).sort((left, right) => utf8Compare(left.name, right.name))
   };
-  return graph;
+  return { graph, digest: null, cacheKey: !usedLocationFallback && type && typeof type === "object" && valueType && typeof valueType === "object" ? [type, valueType] : null };
+}
+function signatureGraphOfSymbol({ ts: ts2, checker, symbol, program, depthBudget, context }) {
+  void depthBudget;
+  return buildSignatureGraph({ ts: ts2, checker, symbol, program, context: context ? { ...context, signatureDigestCache: null } : context }).graph;
+}
+function signatureDigestOfSymbol({ ts: ts2, checker, symbol, program, context }) {
+  const built = buildSignatureGraph({ ts: ts2, checker, symbol, program, context });
+  if (built.digest !== null) return built.digest;
+  const digest3 = built.graph ? signatureDigest(built.graph) : null;
+  if (digest3 !== null && built.cacheKey && context) {
+    const cache = context.signatureDigestCache ??= /* @__PURE__ */ new WeakMap();
+    const [type, valueType] = built.cacheKey;
+    let byValue = cache.get(type);
+    if (!byValue) {
+      byValue = /* @__PURE__ */ new WeakMap();
+      cache.set(type, byValue);
+    }
+    byValue.set(valueType, digest3);
+  }
+  return digest3;
 }
 function lexicalQualifiedName(ts2, checker, symbol) {
   const parts = [symbol.name];
@@ -33726,8 +34034,75 @@ function makeSymbolRow({ native, family, qualifiedName, modulePath, line, endLin
     memberOf: memberOf ?? null
   };
 }
+var sourceFileHasJsDocCache = /* @__PURE__ */ new WeakMap();
+function sourceFileContainsJsDoc(sourceFile) {
+  if (!sourceFile || typeof sourceFile.text !== "string") return true;
+  if (sourceFileHasJsDocCache.has(sourceFile)) return sourceFileHasJsDocCache.get(sourceFile);
+  const result = sourceFile.text.includes("/**");
+  sourceFileHasJsDocCache.set(sourceFile, result);
+  return result;
+}
+function nodeHasJsDocComment(node, sourceFile) {
+  if (!node) return false;
+  if (node.jsDoc?.length > 0) return true;
+  if (!sourceFileContainsJsDoc(sourceFile)) return false;
+  const start = node.getStart(sourceFile);
+  return start > node.pos && sourceFile.text.slice(node.pos, start).includes("/**");
+}
+function hasPotentialJsDoc(ts2, symbol) {
+  const declarations = symbol.declarations;
+  if (!declarations || declarations.length === 0) return true;
+  for (const decl of declarations) {
+    const sf = decl.getSourceFile?.();
+    if (!sf) return true;
+    const parent = decl.parent;
+    if (parent && parent.heritageClauses?.length > 0) return true;
+    if (nodeHasJsDocComment(decl, sf)) return true;
+    if (decl.kind === ts2.SyntaxKind.VariableDeclaration) {
+      if (nodeHasJsDocComment(parent, sf) || nodeHasJsDocComment(parent?.parent, sf)) return true;
+    } else if (parent && (parent.kind === ts2.SyntaxKind.VariableDeclaration || parent.kind === ts2.SyntaxKind.PropertyAssignment || parent.kind === ts2.SyntaxKind.ExportAssignment)) {
+      if (nodeHasJsDocComment(parent, sf) || nodeHasJsDocComment(parent.parent?.parent, sf)) return true;
+    }
+  }
+  return false;
+}
+function declarationNameNode(ts2, node) {
+  const kind = node.kind;
+  if (kind === ts2.SyntaxKind.ClassDeclaration || kind === ts2.SyntaxKind.ClassExpression || kind === ts2.SyntaxKind.FunctionDeclaration) {
+    return node.name ?? null;
+  }
+  if (kind === ts2.SyntaxKind.InterfaceDeclaration || kind === ts2.SyntaxKind.TypeAliasDeclaration || kind === ts2.SyntaxKind.EnumDeclaration) {
+    return node.name ?? null;
+  }
+  if (kind === ts2.SyntaxKind.VariableDeclaration || kind === ts2.SyntaxKind.PropertySignature || kind === ts2.SyntaxKind.PropertyDeclaration || kind === ts2.SyntaxKind.MethodDeclaration || kind === ts2.SyntaxKind.MethodSignature || kind === ts2.SyntaxKind.GetAccessor || kind === ts2.SyntaxKind.SetAccessor) {
+    return node.name?.kind === ts2.SyntaxKind.Identifier ? node.name : null;
+  }
+  return null;
+}
 function indexSourceFile({ ts: ts2, checker, sourceFile, modulePath, packageIndex, index, context }) {
   const isDeclaration = isDeclarationFile(modulePath);
+  const seenSymbols = context.seenSymbols ??= /* @__PURE__ */ new Set();
+  if (checker.__prefetchSymbolsAtLocations) {
+    const nameNodes = [];
+    const collectNames = (node) => {
+      const nameNode = declarationNameNode(ts2, node);
+      if (nameNode) nameNodes.push(nameNode);
+      ts2.forEachChild(node, collectNames);
+    };
+    collectNames(sourceFile);
+    if (nameNodes.length > 0) {
+      checker.__prefetchSymbolsAtLocations(nameNodes);
+      if (checker.__prefetchTypesOfSymbols) {
+        const symbols = [];
+        for (const nameNode of nameNodes) {
+          const sym = checker.getSymbolAtLocation(nameNode);
+          if (sym && sym.name) symbols.push(sym);
+        }
+        if (symbols.length > 0) checker.__prefetchTypesOfSymbols(symbols);
+      }
+    }
+  }
+  const locator = packageLocatorFor(modulePath, packageIndex);
   const walk = (node, parentNative, parentName) => {
     if (context.exceeded()) return;
     let symbol = null;
@@ -33768,27 +34143,29 @@ function indexSourceFile({ ts: ts2, checker, sourceFile, modulePath, packageInde
       }
     }
     if (symbol && symbol.name && family) {
-      const locator = packageLocatorFor(modulePath, packageIndex);
       const qualifiedName = parentName ? `${parentName}.${symbol.name}` : lexicalQualifiedName(ts2, checker, symbol);
+      const declaredFamily = declarationFamily(ts2, symbol);
+      const effectiveFamily = declaredFamily === "symbol" ? family : declaredFamily;
       const tuple = nativeIdentityTuple({
         locator,
         modulePath,
         qualifiedName,
-        family: declarationFamily(ts2, symbol) === "symbol" ? family : declarationFamily(ts2, symbol),
+        family: effectiveFamily,
         slot
       });
       const native = nativeId(tuple);
-      if (!index.symbols.some((row) => row.native === native && row.module === modulePath)) {
+      const dedupeKey = `${modulePath}\0${native}`;
+      if (!seenSymbols.has(dedupeKey)) {
+        seenSymbols.add(dedupeKey);
         const start = node.getStart(sourceFile);
         const end = node.getEnd();
         const startLine = sourceFile.getLineAndCharacterOfPosition(start);
         const endLine = sourceFile.getLineAndCharacterOfPosition(end);
-        const signatureGraph = signatureGraphOfSymbol({ ts: ts2, checker, symbol, program: context.program, depthBudget: 6, context });
-        const signature = signatureGraph ? signatureDigest(signatureGraph) : null;
-        const jsdoc = symbol.getDocumentationComment ? symbol.getDocumentationComment(checker).map((part) => part.text ?? "").join("").slice(0, 256) : null;
+        const signature = signatureDigestOfSymbol({ ts: ts2, checker, symbol, program: context.program, context });
+        const jsdoc = symbol.getDocumentationComment && hasPotentialJsDoc(ts2, symbol) ? symbol.getDocumentationComment(checker).map((part) => part.text ?? "").join("").slice(0, 256) : null;
         index.symbols.push(makeSymbolRow({
           native,
-          family: declarationFamily(ts2, symbol) === "symbol" ? family : declarationFamily(ts2, symbol),
+          family: effectiveFamily,
           qualifiedName,
           modulePath,
           line: startLine.line + 1,
@@ -33819,7 +34196,7 @@ function indexExports({ ts: ts2, checker, program, packageIndex, index, context 
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
-    if (modulePath === null) continue;
+    if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
     if (!moduleSymbol) continue;
     const locator = packageLocatorFor(modulePath, packageIndex);
@@ -33864,7 +34241,7 @@ function indexReferences({ ts: ts2, checker, program, context, index }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
-    if (fromModule === null) continue;
+    if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
       if (context.exceeded()) return;
       if (node.kind === ts2.SyntaxKind.ImportDeclaration || node.kind === ts2.SyntaxKind.ExportDeclaration || node.kind === ts2.SyntaxKind.ImportEqualsDeclaration) {
@@ -33931,9 +34308,13 @@ function indexReferences({ ts: ts2, checker, program, context, index }) {
           const target = node.expression.kind === ts2.SyntaxKind.Identifier ? node.expression.text : node.expression.name?.text ?? "dynamic";
           const callee = node.expression.name ?? node.expression;
           const position = sourceFile.getLineAndCharacterOfPosition(callee.getStart(sourceFile));
+          const calleeType = checker.getTypeAtLocation(node.expression);
+          const isAnyCall = Boolean(
+            calleeType && calleeType.flags & ts2.TypeFlags.Any && !calleeType.isErrorType?.() && calleeType.intrinsicName !== "error"
+          );
           index.anyUncertainty.push({
             path: fromModule,
-            kind: "unresolved-call",
+            kind: isAnyCall ? "any-surface" : "unresolved-call",
             detail: String(target).slice(0, 64),
             line: position.line + 1,
             column: position.character + 1,
@@ -33991,103 +34372,109 @@ function staticStringValue(node) {
   }
   return null;
 }
+var ROUTE_OR_TEST_CALLEES = /* @__PURE__ */ new Set([
+  ...ROUTE_RULES.flatMap((rule) => rule.calleeNames),
+  ...TEST_RULE.calleeNames
+]);
 function indexRoutesAndTests({ ts: ts2, checker, program, context, index }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
-    if (fromModule === null) continue;
+    if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
       if (context.exceeded()) return;
       if (node.kind === ts2.SyntaxKind.CallExpression) {
         const expression = node.expression;
-        let calleeSymbol = checker.getSymbolAtLocation(
-          expression.kind === ts2.SyntaxKind.Identifier ? expression : expression.property ?? expression
-        );
-        if (calleeSymbol && calleeSymbol.flags & ts2.SymbolFlags.Alias) {
-          try {
-            calleeSymbol = checker.getAliasedSymbol(calleeSymbol);
-          } catch {
-          }
-        }
-        if (calleeSymbol && calleeSymbol.declarations?.length) {
-          const declarationFile = normalizeModulePath(
-            calleeSymbol.declarations[0].getSourceFile().fileName,
-            context
+        const calleeName = expression.kind === ts2.SyntaxKind.Identifier ? expression.text : expression.property?.text ?? null;
+        if (calleeName && ROUTE_OR_TEST_CALLEES.has(calleeName)) {
+          let calleeSymbol = checker.getSymbolAtLocation(
+            expression.kind === ts2.SyntaxKind.Identifier ? expression : expression.property ?? expression
           );
-          const calleeName = expression.kind === ts2.SyntaxKind.Identifier ? expression.text : expression.property?.text ?? null;
-          const rule = ROUTE_RULES.find((candidate) => candidate.calleeNames.includes(calleeName) && declarationFile !== null && candidate.moduleVocabulary.some((vocabulary) => declarationFile.includes(vocabulary)));
-          if (rule && node.arguments.length >= 2) {
-            const pathValue = staticStringValue(node.arguments[0]);
-            const handler = node.arguments[1];
-            const handlerSymbol = handler && (handler.kind === ts2.SyntaxKind.Identifier || handler.kind === ts2.SyntaxKind.PropertyAccessExpression) ? checker.getSymbolAtLocation(handler.kind === ts2.SyntaxKind.Identifier ? handler : handler.property) : null;
-            if (pathValue !== null) {
-              index.routes.push({
-                method: rule.method,
-                path: pathValue.slice(0, 256),
-                handler: handlerSymbol?.name ?? null,
-                handlerNative: null,
-                module: fromModule,
-                rule: rule.id,
-                confidence: handlerSymbol ? "high" : "medium",
-                provenance: "rule",
-                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
-              });
-            } else {
-              index.anyUncertainty.push({
-                path: fromModule,
-                kind: "dynamic-route",
-                detail: rule.id,
-                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
-              });
+          if (calleeSymbol && calleeSymbol.flags & ts2.SymbolFlags.Alias) {
+            try {
+              calleeSymbol = checker.getAliasedSymbol(calleeSymbol);
+            } catch {
             }
           }
-          if (calleeName && TEST_RULE.calleeNames.has(calleeName) && declarationFile !== null) {
-            const nameArgument = node.arguments[0];
-            const nameValue = staticStringValue(nameArgument);
-            const callback = node.arguments.find((argument) => argument.kind === ts2.SyntaxKind.ArrowFunction || argument.kind === ts2.SyntaxKind.FunctionExpression);
-            if (nameValue !== null) {
-              index.tests.push({
-                path: fromModule,
-                name: nameValue.slice(0, 256),
-                suite: null,
-                rule: TEST_RULE.id,
-                confidence: "high",
-                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
-              });
-              if (callback) {
-                const walk = (inner) => {
-                  if (inner.kind === ts2.SyntaxKind.CallExpression) {
-                    const innerExpression = inner.expression;
-                    const innerSymbol = checker.getSymbolAtLocation(
-                      innerExpression.kind === ts2.SyntaxKind.Identifier ? innerExpression : innerExpression.property ?? innerExpression
-                    );
-                    if (innerSymbol && innerSymbol.declarations?.length) {
-                      const targetModule = normalizeModulePath(
-                        innerSymbol.declarations[0].getSourceFile().fileName,
-                        context
+          if (calleeSymbol && calleeSymbol.declarations?.length) {
+            const declarationFile = normalizeModulePath(
+              calleeSymbol.declarations[0].getSourceFile().fileName,
+              context
+            );
+            const rule = ROUTE_RULES.find((candidate) => candidate.calleeNames.includes(calleeName) && declarationFile !== null && candidate.moduleVocabulary.some((vocabulary) => declarationFile.includes(vocabulary)));
+            if (rule && node.arguments.length >= 2) {
+              const pathValue = staticStringValue(node.arguments[0]);
+              const handler = node.arguments[1];
+              const handlerSymbol = handler && (handler.kind === ts2.SyntaxKind.Identifier || handler.kind === ts2.SyntaxKind.PropertyAccessExpression) ? checker.getSymbolAtLocation(handler.kind === ts2.SyntaxKind.Identifier ? handler : handler.property) : null;
+              if (pathValue !== null) {
+                index.routes.push({
+                  method: rule.method,
+                  path: pathValue.slice(0, 256),
+                  handler: handlerSymbol?.name ?? null,
+                  handlerNative: null,
+                  module: fromModule,
+                  rule: rule.id,
+                  confidence: handlerSymbol ? "high" : "medium",
+                  provenance: "rule",
+                  line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+                });
+              } else {
+                index.anyUncertainty.push({
+                  path: fromModule,
+                  kind: "dynamic-route",
+                  detail: rule.id,
+                  line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+                });
+              }
+            }
+            if (TEST_RULE.calleeNames.has(calleeName) && declarationFile !== null) {
+              const nameArgument = node.arguments[0];
+              const nameValue = staticStringValue(nameArgument);
+              const callback = node.arguments.find((argument) => argument.kind === ts2.SyntaxKind.ArrowFunction || argument.kind === ts2.SyntaxKind.FunctionExpression);
+              if (nameValue !== null) {
+                index.tests.push({
+                  path: fromModule,
+                  name: nameValue.slice(0, 256),
+                  suite: null,
+                  rule: TEST_RULE.id,
+                  confidence: "high",
+                  line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+                });
+                if (callback) {
+                  const walk = (inner) => {
+                    if (inner.kind === ts2.SyntaxKind.CallExpression) {
+                      const innerExpression = inner.expression;
+                      const innerSymbol = checker.getSymbolAtLocation(
+                        innerExpression.kind === ts2.SyntaxKind.Identifier ? innerExpression : innerExpression.property ?? innerExpression
                       );
-                      if (targetModule !== null) {
-                        index.references.push(makeReference({
-                          fromModule,
-                          toModule: targetModule,
-                          role: "call",
-                          confidence: "medium",
-                          line: sourceFile.getLineAndCharacterOfPosition(inner.getStart(sourceFile)).line + 1
-                        }));
+                      if (innerSymbol && innerSymbol.declarations?.length) {
+                        const targetModule = normalizeModulePath(
+                          innerSymbol.declarations[0].getSourceFile().fileName,
+                          context
+                        );
+                        if (targetModule !== null) {
+                          index.references.push(makeReference({
+                            fromModule,
+                            toModule: targetModule,
+                            role: "call",
+                            confidence: "medium",
+                            line: sourceFile.getLineAndCharacterOfPosition(inner.getStart(sourceFile)).line + 1
+                          }));
+                        }
                       }
                     }
-                  }
-                  ts2.forEachChild(inner, walk);
-                };
-                ts2.forEachChild(callback, walk);
+                    ts2.forEachChild(inner, walk);
+                  };
+                  ts2.forEachChild(callback, walk);
+                }
+              } else {
+                index.anyUncertainty.push({
+                  path: fromModule,
+                  kind: "dynamic-test-name",
+                  detail: calleeName,
+                  line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
+                });
               }
-            } else {
-              index.anyUncertainty.push({
-                path: fromModule,
-                kind: "dynamic-test-name",
-                detail: calleeName,
-                line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
-              });
             }
           }
         }
@@ -34102,7 +34489,7 @@ function collectDiagnostics({ ts: ts2, program, context, index }) {
     if (index.diagnostics.length >= MAX_DIAGNOSTICS) return;
     const file4 = diagnostic.file ?? sourceFile;
     const path = file4 ? normalizeModulePath(file4.fileName, context) : null;
-    if (file4 && path === null) return;
+    if (file4 && (path === null || isNodeModulesPath(path))) return;
     const position = file4 && diagnostic.start !== void 0 ? file4.getLineAndCharacterOfPosition(diagnostic.start) : null;
     index.diagnostics.push({
       code: String(diagnostic.code),
@@ -34123,10 +34510,11 @@ function collectDiagnostics({ ts: ts2, program, context, index }) {
   }
 }
 function collectAnySurfaces({ ts: ts2, checker, program, context, index }) {
+  const rootAnyCache = /* @__PURE__ */ new WeakMap();
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
-    if (fromModule === null) continue;
+    if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
     if (!moduleSymbol) continue;
     let exports;
@@ -34135,10 +34523,25 @@ function collectAnySurfaces({ ts: ts2, checker, program, context, index }) {
     } catch {
       continue;
     }
+    if (checker.__prefetchTypesOfSymbols) {
+      const valueExports = [];
+      for (const exported of exports) {
+        if (!(exported.flags & (ts2.SymbolFlags.Interface | ts2.SymbolFlags.TypeAlias))) {
+          valueExports.push(exported);
+        }
+      }
+      if (valueExports.length > 0) checker.__prefetchTypesOfSymbols(valueExports);
+    }
     for (const exported of exports) {
       if (index.anyUncertainty.length >= MAX_DIAGNOSTICS) return;
-      const type = exported.flags & ts2.SymbolFlags.Interface || exported.flags & ts2.SymbolFlags.TypeAlias ? checker.getDeclaredTypeOfSymbol(exported) : checker.getTypeOfSymbolAtLocation(exported, sourceFile);
-      const contamination = typeContainsAny(ts2, checker, type, /* @__PURE__ */ new Set(), 0);
+      const type = exported.flags & ts2.SymbolFlags.Interface || exported.flags & ts2.SymbolFlags.TypeAlias ? checker.getDeclaredTypeOfSymbol(exported) : checker.getTypeOfSymbol(exported) ?? checker.getTypeOfSymbolAtLocation(exported, sourceFile);
+      let contamination;
+      if (type && typeof type === "object" && rootAnyCache.has(type)) {
+        contamination = rootAnyCache.get(type);
+      } else {
+        contamination = typeContainsAny(ts2, checker, type, /* @__PURE__ */ new Set(), 0);
+        if (type && typeof type === "object") rootAnyCache.set(type, contamination);
+      }
       if (contamination) {
         index.anyUncertainty.push({
           path: fromModule,
@@ -34156,12 +34559,13 @@ function typeContainsAny(ts2, checker, type, seen, depth) {
     if (seen.has(type.id)) return false;
     seen.add(type.id);
   }
-  if (type.flags & ts2.TypeFlags.Any) return true;
-  if (type.flags & ts2.TypeFlags.Unknown) return true;
-  if (type.flags & (ts2.TypeFlags.Union | ts2.TypeFlags.Intersection)) {
+  const flags = type.flags;
+  if (flags & ts2.TypeFlags.Any) return true;
+  if (flags & ts2.TypeFlags.Unknown) return true;
+  if (flags & (ts2.TypeFlags.Union | ts2.TypeFlags.Intersection)) {
     return (type.types ?? []).some((member) => typeContainsAny(ts2, checker, member, seen, depth + 1));
   }
-  if (type.flags & ts2.TypeFlags.Object) {
+  if (flags & ts2.TypeFlags.Object) {
     if ((type.typeArguments ?? []).some((argument) => typeContainsAny(ts2, checker, argument, seen, depth + 1))) {
       return true;
     }
@@ -34169,10 +34573,20 @@ function typeContainsAny(ts2, checker, type, seen, depth) {
       ...checker.getSignaturesOfType(type, ts2.SignatureKind.Call),
       ...checker.getSignaturesOfType(type, ts2.SignatureKind.Construct)
     ].slice(0, 32);
+    if (signatures.length > 0 && checker.__prefetchTypesOfSymbols) {
+      const params = [];
+      for (const signature of signatures) {
+        for (const parameter of (signature.parameters ?? []).slice(0, 32)) params.push(parameter);
+      }
+      if (params.length > 1) checker.__prefetchTypesOfSymbols(params);
+    }
     if (signatures.some((signature) => typeContainsAny(ts2, checker, checker.getReturnTypeOfSignature(signature), seen, depth + 1) || (signature.parameters ?? []).slice(0, 32).some((parameter) => typeContainsAny(ts2, checker, checker.getTypeOfSymbol(parameter), seen, depth + 1)))) {
       return true;
     }
     const members = checker.getPropertiesOfType(type).slice(0, 64);
+    if (members.length > 1 && checker.__prefetchTypesOfSymbols) {
+      checker.__prefetchTypesOfSymbols(members);
+    }
     return members.some((member) => typeContainsAny(ts2, checker, checker.getTypeOfSymbol(member), seen, depth + 1));
   }
   return false;
@@ -34289,7 +34703,7 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       }
     }
   }
-  const unconfigured = manifest.sourceFiles.map((file4) => `/lekalo/project/${file4.path}`).filter((path) => !configured.has(path));
+  const unconfigured = manifest.sourceFiles.filter((file4) => !isNodeModulesPath(file4.path)).map((file4) => `/lekalo/project/${file4.path}`).filter((path) => !configured.has(path));
   if (unconfigured.length || !plans.length) addPlan(null, unconfigured, {});
   programOptions = plans.length === 1 ? plans[0].options : plans.map(({ configPath, options }) => ({ configPath, options }));
   const active = plans.filter((plan) => plan.roots.size).sort((a, b) => (b.configPath?.split("/").length ?? 0) - (a.configPath?.split("/").length ?? 0));
@@ -34305,7 +34719,7 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
-    if (modulePath === null) continue;
+    if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     indexSourceFile({
       ts: ts2,
       checker,
@@ -34592,7 +35006,7 @@ function scanOperation(context) {
       kind: r.kind,
       detail: r.detail,
       ...r.line === null ? {} : { line: r.line },
-      source_digest: "sha256:" + index.inputManifest.files.find((f) => f.path === r.path)?.digest
+      source_digest: "sha256:" + filesByPath.get(r.path)?.digest
     })).sort((a, b) => utf8Compare(a.path, b.path) || utf8Compare(a.kind, b.kind) || utf8Compare(a.detail, b.detail) || (a.line ?? 0) - (b.line ?? 0) || utf8Compare(a.source_digest, b.source_digest));
   }
   if (drizzleSummary !== null) internalEvidence.drizzle = drizzleSummary;
@@ -34665,7 +35079,7 @@ function semanticProposalFor(symbol, index) {
 function moduleSemanticAnchor(modulePath, index) {
   const pkg = owningPackage(modulePath, index);
   const scope = (pkg?.name ?? "project").replace(/^@/, "").split(/[\\/._-]+/).filter((part) => /^[a-z0-9]+$/i.test(part)).join("_").toLowerCase() || "project";
-  const suffix = modulePath.replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts)$/i, "").split("/").join(".");
+  const suffix = modulePath.replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts)$/i, "").split("/").map((part) => part.replace(/^@/, "").replaceAll("@", "_")).filter((part) => part.length > 0).join(".");
   return scope + "." + suffix;
 }
 function owningPackage(modulePath, index) {

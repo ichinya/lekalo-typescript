@@ -8,6 +8,22 @@ const logical = name => String(name).replaceAll('\\', '/').replace(/^[a-z]:\/(?=
 const absolute = name => logical(name).startsWith('/') ? logical(name) : `/lekalo/project/${logical(name)}`;
 let hostSession = null;
 
+const MODIFIER_FLAG_MAP = new Map([
+  [native.ast.SyntaxKind.ExportKeyword, native.ast.ModifierFlags.Export ?? 0],
+  [native.ast.SyntaxKind.DeclareKeyword, native.ast.ModifierFlags.Ambient ?? 0],
+  [native.ast.SyntaxKind.PublicKeyword, native.ast.ModifierFlags.Public ?? 0],
+  [native.ast.SyntaxKind.PrivateKeyword, native.ast.ModifierFlags.Private ?? 0],
+  [native.ast.SyntaxKind.ProtectedKeyword, native.ast.ModifierFlags.Protected ?? 0],
+  [native.ast.SyntaxKind.StaticKeyword, native.ast.ModifierFlags.Static ?? 0],
+  [native.ast.SyntaxKind.ReadonlyKeyword, native.ast.ModifierFlags.Readonly ?? 0],
+  [native.ast.SyntaxKind.AbstractKeyword, native.ast.ModifierFlags.Abstract ?? 0],
+  [native.ast.SyntaxKind.AsyncKeyword, native.ast.ModifierFlags.Async ?? 0],
+  [native.ast.SyntaxKind.DefaultKeyword, native.ast.ModifierFlags.Default ?? 0],
+  [native.ast.SyntaxKind.ConstKeyword, native.ast.ModifierFlags.Const ?? 0],
+  [native.ast.SyntaxKind.OverrideKeyword, native.ast.ModifierFlags.Override ?? 0],
+]);
+const OPTIONAL_MODIFIER_FLAG = native.ast.ModifierFlags.Optional ?? 0;
+
 export function configureCompilerSession(argv) {
   const positions = argv.flatMap((value, index) => value === '--lekalo-compiler-session-json' ? [index] : []);
   if (positions.length === 0) return null;
@@ -108,12 +124,8 @@ export function createCompiler(apiFactory = options => {
     forEachChild: (node, callback) => node.forEachChild(callback),
     getCombinedModifierFlags(node) {
       let flags = 0;
-      const kinds = {ExportKeyword: 'Export', DeclareKeyword: 'Ambient', PublicKeyword: 'Public',
-        PrivateKeyword: 'Private', ProtectedKeyword: 'Protected', StaticKeyword: 'Static',
-        ReadonlyKeyword: 'Readonly', AbstractKeyword: 'Abstract', AsyncKeyword: 'Async',
-        DefaultKeyword: 'Default', ConstKeyword: 'Const', OverrideKeyword: 'Override'};
-      for (const modifier of node.modifiers ?? []) flags |= native.ast.ModifierFlags[kinds[native.ast.SyntaxKind[modifier.kind]]] ?? 0;
-      if (node.questionToken) flags |= native.ast.ModifierFlags.Optional ?? 0;
+      for (const modifier of node.modifiers ?? []) flags |= MODIFIER_FLAG_MAP.get(modifier.kind) ?? 0;
+      if (node.questionToken) flags |= OPTIONAL_MODIFIER_FLAG;
       return flags;
     },
     getJSDocCommentsAndTags: node => node.jsDoc ?? [],
@@ -170,9 +182,10 @@ export function createCompiler(apiFactory = options => {
       const program = project.program, checker = legacyChecker(project, logical);
       checker.getIndexTypeOfType = (type, kind) => checker.getIndexInfosOfType(type).find(info =>
         info.keyType.flags & (kind === 0 ? native.TypeFlags.String : native.TypeFlags.Number))?.type;
+      let sourceFilesCache = null;
       const result = {
         getCompilerOptions: () => options,
-        getSourceFiles: () => program.getSourceFileNames().map(name => sourceFile(program, name)),
+        getSourceFiles: () => [...(sourceFilesCache ??= program.getSourceFileNames().map(name => sourceFile(program, name)))],
         getSourceFile: name => sourceFile(program, absolute(name)),
         getTypeChecker: () => checker,
         isSourceFileDefaultLibrary: file => program.isSourceFileDefaultLibrary(file),
@@ -197,13 +210,58 @@ export function createCompiler(apiFactory = options => {
   return ts;
 }
 
+const FIELD_METHODS = Object.freeze({
+  symbol: 'getSymbol',
+  aliasSymbol: 'getAliasSymbol',
+  parent: 'getParent',
+  target: 'getTarget',
+  types: 'getTypes',
+  parameters: 'getParameters',
+  typeParameters: 'getTypeParameters',
+  aliasTypeArguments: 'getAliasTypeArguments',
+  thisParameter: 'getThisParameter',
+  members: 'getMembers',
+  exports: 'getExports',
+});
+const CACHED_RAW_FIELDS = new Set(['declarations', 'valueDeclaration', 'declaration']);
+const BATCH_CHUNK_SIZE = 512;
+const EMPTY_ARRAY = Object.freeze([]);
+const CAN_HAVE_SIGNATURES = native.TypeFlags.StructuredOrInstantiable;
+
 /** Resolve native handles lazily while retaining identity and the original
- * objects for RPC. Native methods always receive their own unwrapped objects. */
+ * objects for RPC. Native methods always receive their own unwrapped objects.
+ * Snapshot-scoped memoization eliminates redundant synchronous IPC round-trips
+ * across immutable checker, type, symbol, and signature handles (issue #30). */
 function legacyChecker(project, logical) {
-  const proxies = new WeakMap(), originals = new WeakMap();
+  const rawChecker = project.checker;
+  const proxies = new WeakMap(), originals = new WeakMap(), normalizedFiles = new WeakSet();
+  const fieldCache = new WeakMap();
+  const symbolAtLocationCache = new WeakMap();
+  const typeAtLocationCache = new WeakMap();
+  const typeOfSymbolCache = new WeakMap();
+  const typeOfSymbolAtLocationCache = new WeakMap();
+  const declaredTypeOfSymbolCache = new WeakMap();
+  const aliasedSymbolCache = new WeakMap();
+  const exportsOfModuleCache = new WeakMap();
+  const propertiesOfTypeCache = new WeakMap();
+  const callSignaturesCache = new WeakMap();
+  const constructSignaturesCache = new WeakMap();
+  const returnTypeOfSignatureCache = new WeakMap();
+  const resolvedSignatureCache = new WeakMap();
+  const indexInfosOfTypeCache = new WeakMap();
+  const baseTypesCache = new WeakMap();
+  const typeArgumentsCache = new WeakMap();
+  const typeToStringCache = new WeakMap();
+  const docCommentCache = new WeakMap();
+
   const normalizeNode = node => {
     const file = node?.getSourceFile?.();
-    if (file && file.fileName !== logical(file.fileName)) Object.defineProperty(file, 'fileName', {value: logical(file.fileName), configurable: true});
+    if (file && !normalizedFiles.has(file)) {
+      normalizedFiles.add(file);
+      if (file.fileName !== logical(file.fileName)) {
+        Object.defineProperty(file, 'fileName', {value: logical(file.fileName), configurable: true});
+      }
+    }
     return node;
   };
   const unwrap = value => Array.isArray(value) ? value.map(unwrap) : originals.get(value) ?? value;
@@ -214,29 +272,216 @@ function legacyChecker(project, logical) {
     if (Array.isArray(value)) return value.map(wrap);
     if (value instanceof Map) return new Map([...value].map(([key, item]) => [key, wrap(item)]));
     if (proxies.has(value)) return proxies.get(value);
+    const isChecker = value === rawChecker;
     const proxy = new Proxy(value, {get(raw, property) {
+      if (property === 'flags' || property === 'id' || property === 'name' || property === 'value' || property === 'objectFlags' || property === 'intrinsicName') return raw[property];
+      if (isChecker && Object.hasOwn(checkerMethods, property)) return checkerMethods[property];
       if (property === 'getName') return () => raw.name;
       if (property === 'getFlags') return () => raw.flags;
-      if (property === 'getDeclarations') return () => wrap(raw.declarations);
-      if (property === 'getProperties' && raw.isObjectType) return () => wrap(project.checker.getPropertiesOfType(raw));
-      const fieldMethods = {symbol: 'getSymbol', aliasSymbol: 'getAliasSymbol', parent: 'getParent',
-        target: 'getTarget', types: 'getTypes', parameters: 'getParameters', typeParameters: 'getTypeParameters',
-        aliasTypeArguments: 'getAliasTypeArguments', thisParameter: 'getThisParameter', members: 'getMembers', exports: 'getExports'};
-      if (fieldMethods[property] && typeof raw[fieldMethods[property]] === 'function') return wrap(raw[fieldMethods[property]]());
-      if (property === 'typeArguments' && raw.isTypeReference?.()) return wrap(project.checker.getTypeArguments(raw));
+      if (property === 'getDeclarations') return () => getCachedRawField(raw, 'declarations');
+      if (property === 'getProperties' && raw.isObjectType) return () => cachedPropertiesOfType(raw);
+      if (CACHED_RAW_FIELDS.has(property)) return getCachedRawField(raw, property);
+      const fieldMethod = Object.hasOwn(FIELD_METHODS, property) ? FIELD_METHODS[property] : undefined;
+      if (fieldMethod && typeof raw[fieldMethod] === 'function') return getCachedFieldMethod(raw, property, fieldMethod);
+      if (property === 'typeArguments' && raw.isTypeReference?.()) return cachedTypeArguments(raw);
       if (property === 'isUnion') return () => raw.isUnionType();
       if (property === 'isIntersection') return () => raw.isIntersectionType();
       if (property === 'isStringLiteral') return () => raw.isStringLiteralType();
       if (property === 'isNumberLiteral') return () => raw.isNumberLiteralType();
-      if (property === 'getDocumentationComment') return () => [{text: raw.getDocumentationComment(project.checker)}];
+      if (property === 'getDocumentationComment') return () => [{text: cachedDocComment(raw)}];
       const result = Reflect.get(raw, property, raw);
       return typeof result === 'function' ? (...args) => wrap(result.apply(raw, args.map(unwrap))) : wrap(result);
     }});
     proxies.set(value, proxy); originals.set(proxy, value);
-    if (value !== project.checker) checkerOwners.set(proxy, checker);
+    if (!isChecker) checkerOwners.set(proxy, checker);
     return proxy;
   };
-  const checker = wrap(project.checker);
+
+  const getFieldBucket = raw => {
+    let bucket = fieldCache.get(raw);
+    if (!bucket) {
+      bucket = Object.create(null);
+      fieldCache.set(raw, bucket);
+    }
+    return bucket;
+  };
+  const getCachedRawField = (raw, property) => {
+    const bucket = getFieldBucket(raw);
+    if (property in bucket) return bucket[property];
+    const resolved = wrap(Reflect.get(raw, property, raw));
+    bucket[property] = resolved;
+    return resolved;
+  };
+  const getCachedFieldMethod = (raw, property, method) => {
+    const bucket = getFieldBucket(raw);
+    if (property in bucket) return bucket[property];
+    const resolved = wrap(raw[method]());
+    bucket[property] = resolved;
+    return resolved;
+  };
+
+  const cachedSingle = (cache, rawArg, compute) => {
+    if (!rawArg || typeof rawArg !== 'object') return wrap(compute(rawArg));
+    if (cache.has(rawArg)) return cache.get(rawArg);
+    const resolved = wrap(compute(rawArg));
+    cache.set(rawArg, resolved);
+    return resolved;
+  };
+  const cachedPropertiesOfType = rawType => cachedSingle(propertiesOfTypeCache, rawType, arg => rawChecker.getPropertiesOfType(arg));
+  const cachedTypeArguments = rawType => cachedSingle(typeArgumentsCache, rawType, arg => rawChecker.getTypeArguments(arg));
+  const cachedDocComment = rawSymbol => {
+    if (!rawSymbol || typeof rawSymbol !== 'object') return rawSymbol?.getDocumentationComment?.(rawChecker);
+    if (docCommentCache.has(rawSymbol)) return docCommentCache.get(rawSymbol);
+    const resolved = rawSymbol.getDocumentationComment(rawChecker);
+    docCommentCache.set(rawSymbol, resolved);
+    return resolved;
+  };
+  const prefetchBatch = (items, cache, singleCall, batchCall) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const missing = [];
+    const queued = new Set();
+    for (const item of items) {
+      const rawItem = unwrap(item);
+      if (!rawItem || typeof rawItem !== 'object' || cache.has(rawItem) || queued.has(rawItem)) continue;
+      queued.add(rawItem);
+      missing.push(rawItem);
+    }
+    if (missing.length === 0) return;
+    if (missing.length === 1) {
+      cache.set(missing[0], wrap(singleCall(missing[0])));
+      return;
+    }
+    for (let i = 0; i < missing.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = missing.slice(i, i + BATCH_CHUNK_SIZE);
+      const results = batchCall(chunk);
+      for (let j = 0; j < chunk.length; j += 1) {
+        cache.set(chunk[j], wrap(results[j]));
+      }
+    }
+  };
+
+  const checkerMethods = {
+    getSymbolAtLocation(nodeOrNodes) {
+      if (Array.isArray(nodeOrNodes)) {
+        prefetchBatch(nodeOrNodes, symbolAtLocationCache, n => rawChecker.getSymbolAtLocation(n), c => rawChecker.getSymbolAtLocation(c));
+        return nodeOrNodes.map(node => {
+          const rawNode = unwrap(node);
+          return rawNode && typeof rawNode === 'object' ? symbolAtLocationCache.get(rawNode) : undefined;
+        });
+      }
+      return cachedSingle(symbolAtLocationCache, unwrap(nodeOrNodes), arg => rawChecker.getSymbolAtLocation(arg));
+    },
+    getTypeAtLocation(nodeOrNodes) {
+      if (Array.isArray(nodeOrNodes)) {
+        prefetchBatch(nodeOrNodes, typeAtLocationCache, n => rawChecker.getTypeAtLocation(n), c => rawChecker.getTypeAtLocation(c));
+        return nodeOrNodes.map(node => {
+          const rawNode = unwrap(node);
+          return rawNode && typeof rawNode === 'object' ? typeAtLocationCache.get(rawNode) : undefined;
+        });
+      }
+      return cachedSingle(typeAtLocationCache, unwrap(nodeOrNodes), arg => rawChecker.getTypeAtLocation(arg));
+    },
+    getTypeOfSymbol(symbolOrSymbols) {
+      if (Array.isArray(symbolOrSymbols)) {
+        prefetchBatch(symbolOrSymbols, typeOfSymbolCache, s => rawChecker.getTypeOfSymbol(s), c => rawChecker.getTypeOfSymbol(c));
+        return symbolOrSymbols.map(symbol => {
+          const rawSymbol = unwrap(symbol);
+          return rawSymbol && typeof rawSymbol === 'object' ? typeOfSymbolCache.get(rawSymbol) : undefined;
+        });
+      }
+      return cachedSingle(typeOfSymbolCache, unwrap(symbolOrSymbols), arg => rawChecker.getTypeOfSymbol(arg));
+    },
+    getTypeOfSymbolAtLocation(symbol, location) {
+      const rawSymbol = unwrap(symbol), rawLocation = unwrap(location);
+      if (!rawSymbol || typeof rawSymbol !== 'object' || !rawLocation || typeof rawLocation !== 'object') {
+        return wrap(rawChecker.getTypeOfSymbolAtLocation(rawSymbol, rawLocation));
+      }
+      let byLocation = typeOfSymbolAtLocationCache.get(rawSymbol);
+      if (!byLocation) {
+        byLocation = new WeakMap();
+        typeOfSymbolAtLocationCache.set(rawSymbol, byLocation);
+      }
+      if (byLocation.has(rawLocation)) return byLocation.get(rawLocation);
+      const resolved = wrap(rawChecker.getTypeOfSymbolAtLocation(rawSymbol, rawLocation));
+      byLocation.set(rawLocation, resolved);
+      return resolved;
+    },
+    getDeclaredTypeOfSymbol(symbol) {
+      return cachedSingle(declaredTypeOfSymbolCache, unwrap(symbol), arg => rawChecker.getDeclaredTypeOfSymbol(arg));
+    },
+    getAliasedSymbol(symbol) {
+      return cachedSingle(aliasedSymbolCache, unwrap(symbol), arg => rawChecker.getAliasedSymbol(arg));
+    },
+    getExportsOfModule(symbol) {
+      return cachedSingle(exportsOfModuleCache, unwrap(symbol), arg => rawChecker.getExportsOfModule(arg));
+    },
+    getPropertiesOfType(type) {
+      return cachedPropertiesOfType(unwrap(type));
+    },
+    getSignaturesOfType(type, kind) {
+      const rawType = unwrap(type);
+      if (rawType && typeof rawType.flags === 'number' && (rawType.flags & CAN_HAVE_SIGNATURES) === 0) {
+        return EMPTY_ARRAY;
+      }
+      if (kind === native.SignatureKind.Call) {
+        return cachedSingle(callSignaturesCache, rawType, arg => rawChecker.getSignaturesOfType(arg, kind));
+      }
+      if (kind === native.SignatureKind.Construct) {
+        return cachedSingle(constructSignaturesCache, rawType, arg => rawChecker.getSignaturesOfType(arg, kind));
+      }
+      return wrap(rawChecker.getSignaturesOfType(rawType, kind));
+    },
+    getReturnTypeOfSignature(signature) {
+      return cachedSingle(returnTypeOfSignatureCache, unwrap(signature), arg => rawChecker.getReturnTypeOfSignature(arg));
+    },
+    getResolvedSignature(node) {
+      return cachedSingle(resolvedSignatureCache, unwrap(node), arg => rawChecker.getResolvedSignature(arg));
+    },
+    getIndexInfosOfType(type) {
+      return cachedSingle(indexInfosOfTypeCache, unwrap(type), arg => rawChecker.getIndexInfosOfType(arg));
+    },
+    getBaseTypes(type) {
+      return cachedSingle(baseTypesCache, unwrap(type), arg => rawChecker.getBaseTypes(arg));
+    },
+    getTypeArguments(type) {
+      return cachedTypeArguments(unwrap(type));
+    },
+    typeToString(type, enclosing, flags) {
+      const rawType = unwrap(type);
+      if (enclosing === undefined && rawType && typeof rawType === 'object') {
+        let byFlags = typeToStringCache.get(rawType);
+        if (!byFlags) {
+          byFlags = new Map();
+          typeToStringCache.set(rawType, byFlags);
+        }
+        const key = flags ?? 0;
+        if (byFlags.has(key)) return byFlags.get(key);
+        const resolved = rawChecker.typeToString(rawType, undefined, flags);
+        byFlags.set(key, resolved);
+        return resolved;
+      }
+      return rawChecker.typeToString(rawType, unwrap(enclosing), flags);
+    },
+    getDocumentationCommentOfSymbol(symbol) {
+      const rawSymbol = unwrap(symbol);
+      if (!rawSymbol || typeof rawSymbol !== 'object') return rawChecker.getDocumentationCommentOfSymbol(rawSymbol);
+      if (docCommentCache.has(rawSymbol)) return docCommentCache.get(rawSymbol);
+      const resolved = rawChecker.getDocumentationCommentOfSymbol(rawSymbol);
+      docCommentCache.set(rawSymbol, resolved);
+      return resolved;
+    },
+    __prefetchSymbolsAtLocations(nodes) {
+      prefetchBatch(nodes, symbolAtLocationCache, n => rawChecker.getSymbolAtLocation(n), c => rawChecker.getSymbolAtLocation(c));
+    },
+    __prefetchTypesAtLocations(nodes) {
+      prefetchBatch(nodes, typeAtLocationCache, n => rawChecker.getTypeAtLocation(n), c => rawChecker.getTypeAtLocation(c));
+    },
+    __prefetchTypesOfSymbols(symbols) {
+      prefetchBatch(symbols, typeOfSymbolCache, s => rawChecker.getTypeOfSymbol(s), c => rawChecker.getTypeOfSymbol(c));
+    },
+  };
+
+  const checker = wrap(rawChecker);
   return checker;
 }
 
@@ -278,6 +523,23 @@ export function workspaceProgram(projects) {
     return symbol;
   }
   const checker = new Proxy({}, {get(_, method) {
+    if (method === '__prefetchSymbolsAtLocations' || method === '__prefetchTypesAtLocations' || method === '__prefetchTypesOfSymbols') {
+      return items => {
+        if (!Array.isArray(items) || items.length === 0) return;
+        const grouped = new Map();
+        for (const item of items) {
+          const delegate = checkerOwners.get(item) ?? owner(item)?.getTypeChecker();
+          if (!delegate) continue;
+          let bucket = grouped.get(delegate);
+          if (!bucket) {
+            bucket = [];
+            grouped.set(delegate, bucket);
+          }
+          bucket.push(item);
+        }
+        for (const [delegate, bucket] of grouped) delegate[method]?.(bucket);
+      };
+    }
     return (value, ...args) => {
       const delegate = checkerOwners.get(value) ?? owner(value).getTypeChecker();
       const result = delegate[method](value, ...args);
