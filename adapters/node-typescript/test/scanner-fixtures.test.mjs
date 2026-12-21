@@ -382,3 +382,232 @@ test("F-4 shared semantics: a bare-directory exclusion behaves identically in bo
     dispose(root);
   }
 });
+
+test("scoped npm read roots resolve extends and imports without emitting node_modules symbols (lekalo#332)", async () => {
+  const { mkdirSync, mkdtempSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const adapter = await fresh();
+  const kernel = adapter.__lekaloKernel;
+  const scanner = adapter.__lekaloScanner;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lekalo-scoped-npm-")));
+  const project = join(root, "project");
+  try {
+    mkdirSync(join(project, "src"), { recursive: true });
+    mkdirSync(join(project, "node_modules/@scope/tsconfig"), { recursive: true });
+    mkdirSync(join(project, "node_modules/@scope/pkg"), { recursive: true });
+    mkdirSync(join(project, "node_modules/@scope/ignored"), { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "app", type: "module" }));
+    writeFileSync(
+      join(project, "node_modules/@scope/tsconfig/base.json"),
+      JSON.stringify({ compilerOptions: { strict: true, target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", types: [] } }),
+    );
+    writeFileSync(
+      join(project, "node_modules/@scope/pkg/package.json"),
+      JSON.stringify({ name: "@scope/pkg", type: "module", types: "./index.d.ts" }),
+    );
+    writeFileSync(
+      join(project, "node_modules/@scope/pkg/index.d.ts"),
+      "export declare function answer(): number;\n",
+    );
+    writeFileSync(
+      join(project, "node_modules/@scope/ignored/poison.d.ts"),
+      "export declare const POISON: number;\n",
+    );
+    writeFileSync(
+      join(project, "tsconfig.json"),
+      JSON.stringify({ extends: "@scope/tsconfig/base.json", include: ["src"] }),
+    );
+    writeFileSync(
+      join(project, "src/main.ts"),
+      'import { answer } from "@scope/pkg";\nexport function compute(): number { return answer() + 1; }\n',
+    );
+    const profile = kernel.validateResolvedProjectProfile({
+      id: "standalone",
+      mode: "observed",
+      target: "node-typescript",
+      readRoots: [
+        { kind: "file", path: "package.json" },
+        { kind: "file", path: "tsconfig.json" },
+        { kind: "tree", path: "src" },
+        { kind: "file", path: "node_modules/@scope/tsconfig/base.json" },
+        { kind: "tree", path: "node_modules/@scope/pkg" },
+      ],
+      exclusions: ["node_modules/@scope/ignored/**"],
+      provenance: { origin: "declared", revision: "scoped-npm", disposition: "public-fixture" },
+    });
+    const readView = kernel.createReadView(project, profile.readRoots, profile);
+    readView.permittedProjectRoot = project;
+    const outcome = scanner.scanOperation({
+      operation: "scan",
+      profile,
+      readView,
+      request: { protocol_version: "1.3.1" },
+    });
+    assert.equal(outcome.state, "complete", JSON.stringify(outcome.diagnostics));
+    assert.equal(outcome.data.entries.length, 1);
+    assert.equal(outcome.data.entries[0].path, "src/main.ts");
+    const refs = outcome.data.entries[0].evidence.references;
+    assert.ok(refs.length >= 1, "scoped npm import/call recorded as reference");
+    for (const ref of refs) {
+      assert.match(ref.target, /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,191}$/, `sanitized symbol ref target: ${ref.target}`);
+    }
+    const index = scanner.runScan({ profile, readView, permittedProjectRoot: project });
+    assert.equal(index.symbols.some((s) => s.module.includes("node_modules/")), false);
+    assert.deepEqual(
+      index.projects.map((p) => p.extendsChain.map((link) => link.resolved)),
+      [["node_modules/@scope/tsconfig/base.json"]],
+    );
+  } finally {
+    dispose(root);
+  }
+});
+
+test("issue #29: call on any-narrowed Array.isArray(readonly T[]) records any-surface, not unresolved-call", async () => {
+  const { mkdirSync, mkdtempSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const adapter = await fresh();
+  const kernel = adapter.__lekaloKernel;
+  const scanner = adapter.__lekaloScanner;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lekalo-issue29-")));
+  const project = join(root, "project");
+  try {
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "repro29", type: "module" }));
+    writeFileSync(
+      join(project, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, target: "ES2023", lib: ["ES2023", "DOM"], module: "NodeNext", moduleResolution: "NodeNext", types: [] },
+        include: ["src"],
+      }),
+    );
+    writeFileSync(
+      join(project, "src/index.ts"),
+      [
+        "export interface Item { kind: string; }",
+        "export function check(items: readonly Item[]): boolean {",
+        "  if (!Array.isArray(items) || items.length === 0) return false;",
+        "  for (const item of items) {",
+        "    if (!item || typeof item !== 'object' || typeof item.kind !== 'string' || !item.kind.trim()) return false;",
+        "  }",
+        "  return true;",
+        "}",
+      ].join("\n") + "\n",
+    );
+    const profile = kernel.validateResolvedProjectProfile({
+      id: "standalone",
+      mode: "observed",
+      target: "node-typescript",
+      readRoots: [
+        { kind: "file", path: "package.json" },
+        { kind: "file", path: "tsconfig.json" },
+        { kind: "tree", path: "src" },
+      ],
+      exclusions: [],
+      provenance: { origin: "declared", revision: "issue29", disposition: "public-fixture" },
+    });
+    const readView = kernel.createReadView(project, profile.readRoots, profile);
+    readView.permittedProjectRoot = project;
+    const outcome = scanner.scanOperation({
+      operation: "scan",
+      profile,
+      readView,
+      request: { protocol_version: "1.3.1" },
+    });
+    assert.equal(outcome.state, "complete", JSON.stringify(outcome.diagnostics));
+    const trimUncertainty = outcome.evidence.nativeUncertainty.find(
+      (u) => u.path === "src/index.ts" && u.kind === "any-surface" && u.detail === "trim" && u.line === 5,
+    );
+    assert.ok(trimUncertainty, `expected any-surface for trim: ${JSON.stringify(outcome.evidence.nativeUncertainty)}`);
+    assert.match(trimUncertainty.source_digest, /^sha256:[0-9a-f]{64}$/);
+
+    // Genuine unresolved call must remain fatal unresolved-call / scan-uncertain-symbol.
+    writeFileSync(join(project, "src/index.ts"), "export function broken(): number { return missingIdentifier(); }\n");
+    const readView2 = kernel.createReadView(project, profile.readRoots, profile);
+    readView2.permittedProjectRoot = project;
+    const failed = scanner.scanOperation({
+      operation: "scan",
+      profile,
+      readView: readView2,
+      request: { protocol_version: "1.3.1" },
+    });
+    assert.equal(failed.state, "partial");
+    assert.ok(
+      failed.diagnostics.some((d) => d.kind === "unresolved-call" && d.detail === "missingIdentifier" && d.reason === "scan-uncertain-symbol"),
+      JSON.stringify(failed.diagnostics),
+    );
+  } finally {
+    dispose(root);
+  }
+});
+
+test("issue #30: dense multi-file TypeScript project scans deterministically and well within budget", async () => {
+  const { mkdirSync, mkdtempSync, realpathSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { performance } = await import("node:perf_hooks");
+  const adapter = await fresh();
+  const kernel = adapter.__lekaloKernel;
+  const scanner = adapter.__lekaloScanner;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "lekalo-issue30-")));
+  const project = join(root, "project");
+  try {
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "perf30", type: "module" }));
+    writeFileSync(
+      join(project, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", types: [] },
+        include: ["src"],
+      }),
+    );
+    for (let i = 0; i < 6; i += 1) {
+      const lines = [];
+      if (i > 0) lines.push(`import { Entity${i - 1}, compute${i - 1} } from "./mod${i - 1}.js";`);
+      lines.push(`export interface Entity${i} { id: string; name: string; count: number; tags: readonly string[]; }`);
+      lines.push(`export type Summary${i} = Pick<Entity${i}, "id" | "name"> & { total: number };`);
+      lines.push(`export class Service${i} {`);
+      lines.push(`  private items: Map<string, Entity${i}> = new Map();`);
+      for (let m = 0; m < 8; m += 1) {
+        lines.push(`  process${m}(input: Entity${i}): Summary${i} {`);
+        lines.push(`    const tags = input.tags.map((t) => t.trim().toLowerCase());`);
+        lines.push(`    this.items.set(input.id, input);`);
+        lines.push(`    return { id: input.id, name: tags.join(","), total: input.count + ${m} };`);
+        lines.push(`  }`);
+      }
+      lines.push(`}`);
+      for (let f = 0; f < 30; f += 1) {
+        lines.push(`export function fn${i}_${f}(a: Entity${i}, list: readonly Entity${i}[]): { ok: boolean; score: number } {`);
+        lines.push(`  const names = list.filter((x) => x.count > a.count).map((x) => x.name.trim());`);
+        lines.push(`  const score = names.length + a.count + ${f};`);
+        lines.push(`  return { ok: score > 0, score };`);
+        lines.push(`}`);
+      }
+      lines.push(`export function compute${i}(item: Entity${i}): number { return item.count + ${i}; }`);
+      writeFileSync(join(project, `src/mod${i}.ts`), lines.join("\n") + "\n");
+    }
+    const profile = kernel.validateResolvedProjectProfile({
+      id: "standalone",
+      mode: "observed",
+      target: "node-typescript",
+      readRoots: [
+        { kind: "file", path: "package.json" },
+        { kind: "file", path: "tsconfig.json" },
+        { kind: "tree", path: "src" },
+      ],
+      exclusions: [],
+      provenance: { origin: "declared", revision: "issue30", disposition: "public-fixture" },
+    });
+    const readView = kernel.createReadView(project, profile.readRoots, profile);
+    const session = new scanner.ScannerSession();
+    const t0 = performance.now();
+    const cold = session.scan({ profile, readView, permittedProjectRoot: project });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(cold.index.state, "complete");
+    assert.equal(cold.index.diagnostics.filter((d) => d.severity === "error").length, 0);
+    assert.ok(cold.index.symbols.length >= 1000, `expected dense symbol set, got ${cold.index.symbols.length}`);
+    assert.ok(elapsedMs < 25_000, `expected optimized dense scan well under 25s, took ${elapsedMs.toFixed(0)}ms`);
+    const warm = session.scan({ profile, readView, permittedProjectRoot: project });
+    assert.equal(kernel.canonicalJson(warm.index), kernel.canonicalJson(cold.index), "memoized scan stays byte-deterministic");
+  } finally {
+    dispose(root);
+  }
+});
