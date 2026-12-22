@@ -55,6 +55,34 @@ declarations needed to resolve JSX and imported libraries. The compiler
 records exported components, props and hooks as observed declarations.
 Confirming a binding remains a separate operation.
 
+## Vue Single File Component (`.vue`) script indexing
+
+The observed scanner also accepts `.vue` Single File Components inside declared
+`readRoots` (subject to the same `exclusions`, byte budgets and zero-execution
+rules) through its explicit static Vue SFC frontend (`lekalo.vue-sfc.v1`).
+Supported script blocks are plain `<script>` / `<script lang="js|jsx|ts|tsx">`
+and `<script setup>` / `<script setup lang="js|jsx|ts|tsx">`, including Vue 3
+`<script setup>` compiler macros (`defineProps`, `defineEmits`, `withDefaults`,
+`defineExpose`, `defineOptions`, `defineSlots`, `defineModel`).
+
+Native symbols, signatures, exports, imports and call references between `.vue`
+and `.ts` modules map directly back to original `.vue` paths and 1-based line
+numbers; virtual compiler projections never appear in observed outputs. Source
+digests hash the actual `.vue` bytes on disk, and incremental invalidation and
+signature digests include the Vue SFC frontend version.
+
+`<template>` semantics, props/emits framework contracts and UI generation are
+outside scope: any `.vue` file containing a `<template>` block emits explicit
+`vue-template-unassessed` uncertainty (`any-surface`) so template-only logic is
+never reported as verified (`complete`). Malformed SFC syntax, external
+`<script src="...">`, unsupported script languages (such as `coffee`/`pug`),
+`<script setup generic="...">` and custom top-level blocks return explicit
+compiler diagnostics and refuse an optimistic complete scan. See the clean
+synthetic example in
+[`tests/fixtures/public-typescript-scan/vue-sfc`](../host-tests/tests/fixtures/public-typescript-scan/vue-sfc)
+and its cross-OS CLI gate
+[`test-public-vue-sfc-scan.mjs`](../host-tests/scripts/test-public-vue-sfc-scan.mjs).
+
 The scan budget is 16 MiB of unique files in the declared input inventory,
 up to 4,096 files and 4 MiB per file. Configs, declarations and non-source
 files in those roots count too. The 1 MiB request envelope carries control

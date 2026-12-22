@@ -1,0 +1,24 @@
+schema_version: "0.2.16"
+definitions:
+  - id: public_vue_shop.amount
+    kind: scalar
+    version: 1
+    base: string
+  - id: public_vue_shop.summarize_order
+    kind: entity
+    version: 1
+    fields:
+      - name: summary
+        type: public_vue_shop.amount
+        required: true
+    identity:
+      - summary
+  - id: public_vue_shop.pure_helper
+    kind: entity
+    version: 1
+    fields:
+      - name: value
+        type: public_vue_shop.amount
+        required: true
+    identity:
+      - value

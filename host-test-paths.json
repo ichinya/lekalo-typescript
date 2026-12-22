@@ -12,6 +12,7 @@
   "scripts/test-pilot-brownfield-ts.mjs",
   "scripts/test-public-typescript-roundtrip.mjs",
   "scripts/test-public-typescript-scan.mjs",
+  "scripts/test-public-vue-sfc-scan.mjs",
   "scripts/test-typescript-native-runtime.mjs",
   "tests/fixtures/adopt/node-monorepo",
   "tests/fixtures/ai-lint/golden/adapter-node-typescript.json",
