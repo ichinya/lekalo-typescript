@@ -127,6 +127,7 @@ jobs:
         run: |
           node scripts/gen-public-scan-protocol.mjs --check
           node scripts/test-public-typescript-scan.mjs
+          node scripts/test-public-vue-sfc-scan.mjs
           node scripts/gen-native-symbols-protocol.mjs --check
           node scripts/test-public-typescript-roundtrip.mjs
       - name: Run the brownfield TypeScript pilot gate (issue #118)

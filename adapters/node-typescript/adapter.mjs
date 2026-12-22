@@ -33368,6 +33368,543 @@ function resolveLiteralString(ctx, node, sourceFile, depth) {
   return null;
 }
 
+// src/vue-sfc.mjs
+var VUE_SFC_FRONTEND = Object.freeze({
+  id: "lekalo.vue-sfc.v1",
+  version: "1.0.0"
+});
+var VUE_SFC_MACROS_LIB_NAME = "lib.lekalo.vue-sfc.d.ts";
+var VUE_SFC_MACROS_LIB_PATH = `/lekalo/libs/${VUE_SFC_MACROS_LIB_NAME}`;
+var VUE_SFC_MACROS_LIB_TEXT = [
+  "// Lekalo Vue SFC <script setup> ambient macro declarations (type context only).",
+  "declare function defineProps<T = Record<string, never>>(): Readonly<T>;",
+  "declare function defineProps<T extends readonly string[]>(props: T): Readonly<Record<T[number], unknown>>;",
+  "declare function withDefaults<T, D extends Partial<T>>(props: Readonly<T>, defaults: D): Readonly<T>;",
+  "declare function defineEmits<T extends (...args: never[]) => void = (...args: never[]) => void>(): T;",
+  "declare function defineEmits<T extends Record<string, unknown[]>>(): <K extends keyof T & string>(evt: K, ...args: T[K]) => void;",
+  "declare function defineEmits<T extends readonly string[]>(events: T): (evt: T[number], ...args: unknown[]) => void;",
+  "declare function defineExpose<T = Record<string, unknown>>(exposed?: T): void;",
+  "declare function defineOptions(options: object): void;",
+  "declare function defineSlots<T = Record<string, never>>(): T;",
+  "declare function defineModel<T = unknown>(name?: string, options?: object): { value: T };",
+  ""
+].join("\n");
+var SUPPORTED_SCRIPT_LANGS = /* @__PURE__ */ new Set(["js", "jsx", "ts", "tsx"]);
+var SUPPORTED_TEMPLATE_LANGS = /* @__PURE__ */ new Set(["html"]);
+var ALLOWED_SCRIPT_ATTRS = /* @__PURE__ */ new Set(["lang", "setup", "src", "generic"]);
+var MAX_TOP_LEVEL_BLOCKS = 64;
+function isVueFile(path) {
+  return typeof path === "string" && path.endsWith(".vue");
+}
+function buildLineStarts(text2) {
+  const starts = [0];
+  for (let i = 0; i < text2.length; i += 1) {
+    if (text2.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+function lineColAt(lineStarts, offset) {
+  let low = 0;
+  let high = lineStarts.length - 1;
+  while (low < high) {
+    const mid = low + high + 1 >> 1;
+    if (lineStarts[mid] <= offset) low = mid;
+    else high = mid - 1;
+  }
+  return { line: low + 1, column: offset - lineStarts[low] + 1 };
+}
+function isTagNameStart(code) {
+  return code >= 65 && code <= 90 || code >= 97 && code <= 122;
+}
+function isTagNameChar(code) {
+  return isTagNameStart(code) || code >= 48 && code <= 57 || code === 45 || code === 58 || code === 95;
+}
+function isWhitespace(code) {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12;
+}
+function parseOpenTag(text2, start) {
+  const len = text2.length;
+  let pos = start + 1;
+  if (pos >= len || !isTagNameStart(text2.charCodeAt(pos))) {
+    return { error: "malformed opening tag", offset: start };
+  }
+  const nameStart = pos;
+  while (pos < len && isTagNameChar(text2.charCodeAt(pos))) pos += 1;
+  const tagName = text2.slice(nameStart, pos).toLowerCase();
+  const attrs = /* @__PURE__ */ Object.create(null);
+  const attrOffsets = /* @__PURE__ */ Object.create(null);
+  while (pos < len) {
+    while (pos < len && isWhitespace(text2.charCodeAt(pos))) pos += 1;
+    if (pos >= len) {
+      return { error: `unclosed <${tagName}> opening tag`, offset: start };
+    }
+    const ch = text2.charCodeAt(pos);
+    if (ch === 62) {
+      return { tagName, attrs, attrOffsets, selfClosing: false, end: pos + 1 };
+    }
+    if (ch === 47) {
+      if (pos + 1 < len && text2.charCodeAt(pos + 1) === 62) {
+        return { tagName, attrs, attrOffsets, selfClosing: true, end: pos + 2 };
+      }
+      return { error: `unexpected '/' inside <${tagName}> tag`, offset: pos };
+    }
+    const attrStart = pos;
+    while (pos < len) {
+      const c = text2.charCodeAt(pos);
+      if (isWhitespace(c) || c === 61 || c === 62 || c === 47 || c === 34 || c === 39 || c === 60) {
+        break;
+      }
+      pos += 1;
+    }
+    if (pos === attrStart) {
+      return { error: `invalid character in <${tagName}> attributes`, offset: pos };
+    }
+    const attrName = text2.slice(attrStart, pos).toLowerCase();
+    if (Object.hasOwn(attrs, attrName)) {
+      return { error: `duplicate attribute '${attrName}' on <${tagName}>`, offset: attrStart };
+    }
+    attrOffsets[attrName] = attrStart;
+    while (pos < len && isWhitespace(text2.charCodeAt(pos))) pos += 1;
+    if (pos < len && text2.charCodeAt(pos) === 61) {
+      pos += 1;
+      while (pos < len && isWhitespace(text2.charCodeAt(pos))) pos += 1;
+      if (pos >= len) {
+        return { error: `missing value for attribute '${attrName}' on <${tagName}>`, offset: attrStart };
+      }
+      const q = text2.charCodeAt(pos);
+      if (q === 34 || q === 39) {
+        const quote = q;
+        pos += 1;
+        const valStart = pos;
+        while (pos < len && text2.charCodeAt(pos) !== quote) pos += 1;
+        if (pos >= len) {
+          return { error: `unterminated quoted attribute '${attrName}' on <${tagName}>`, offset: attrStart };
+        }
+        attrs[attrName] = text2.slice(valStart, pos);
+        pos += 1;
+      } else {
+        const valStart = pos;
+        while (pos < len) {
+          const c = text2.charCodeAt(pos);
+          if (isWhitespace(c) || c === 62) break;
+          if (c === 34 || c === 39 || c === 60 || c === 61 || c === 96) {
+            return { error: `invalid unquoted attribute '${attrName}' on <${tagName}>`, offset: pos };
+          }
+          pos += 1;
+        }
+        if (pos === valStart) {
+          return { error: `missing value for attribute '${attrName}' on <${tagName}>`, offset: attrStart };
+        }
+        attrs[attrName] = text2.slice(valStart, pos);
+      }
+    } else {
+      attrs[attrName] = true;
+    }
+  }
+  return { error: `unclosed <${tagName}> opening tag`, offset: start };
+}
+function findRawtextClose(text2, tagName, from) {
+  const lower = text2.toLowerCase();
+  const needle = `</${tagName}`;
+  let idx = from;
+  while (idx < lower.length) {
+    const hit = lower.indexOf(needle, idx);
+    if (hit < 0) return null;
+    let after = hit + needle.length;
+    while (after < lower.length && isWhitespace(lower.charCodeAt(after))) after += 1;
+    if (after < lower.length && lower.charCodeAt(after) === 62) {
+      return { contentEnd: hit, blockEnd: after + 1 };
+    }
+    idx = hit + 2;
+  }
+  return null;
+}
+function findNestedBlockClose(text2, tagName, from) {
+  const lower = text2.toLowerCase();
+  const len = text2.length;
+  let depth = 1;
+  let pos = from;
+  while (pos < len) {
+    const lt = text2.indexOf("<", pos);
+    if (lt < 0) return null;
+    if (text2.startsWith("<!--", lt)) {
+      const endComment = text2.indexOf("-->", lt + 4);
+      if (endComment < 0) return { error: "unterminated HTML comment", offset: lt };
+      pos = endComment + 3;
+      continue;
+    }
+    if (text2.charCodeAt(lt + 1) === 47) {
+      let nameStart = lt + 2;
+      let nameEnd = nameStart;
+      while (nameEnd < len && isTagNameChar(text2.charCodeAt(nameEnd))) nameEnd += 1;
+      const closeName = lower.slice(nameStart, nameEnd);
+      let after = nameEnd;
+      while (after < len && isWhitespace(text2.charCodeAt(after))) after += 1;
+      if (after < len && text2.charCodeAt(after) === 62) {
+        if (closeName === tagName) {
+          depth -= 1;
+          if (depth === 0) {
+            return { contentEnd: lt, blockEnd: after + 1 };
+          }
+        }
+        pos = after + 1;
+        continue;
+      }
+      pos = lt + 2;
+      continue;
+    }
+    if (lt + 1 < len && isTagNameStart(text2.charCodeAt(lt + 1))) {
+      const nameEndStart = lt + 1;
+      let nameEnd = nameEndStart;
+      while (nameEnd < len && isTagNameChar(text2.charCodeAt(nameEnd))) nameEnd += 1;
+      const openName = lower.slice(nameEndStart, nameEnd);
+      let scan = nameEnd;
+      let quote = 0;
+      let selfClosing = false;
+      while (scan < len) {
+        const c = text2.charCodeAt(scan);
+        if (quote !== 0) {
+          if (c === quote) quote = 0;
+        } else if (c === 34 || c === 39) {
+          quote = c;
+        } else if (c === 62) {
+          selfClosing = scan > nameEnd && text2.charCodeAt(scan - 1) === 47;
+          scan += 1;
+          break;
+        }
+        scan += 1;
+      }
+      if (openName === tagName && !selfClosing) {
+        depth += 1;
+      }
+      pos = scan;
+      continue;
+    }
+    pos = lt + 1;
+  }
+  return null;
+}
+function parseVueSfc(sourceText, logicalPath) {
+  const text2 = typeof sourceText === "string" ? sourceText : "";
+  const lineStarts = buildLineStarts(text2);
+  const blocks = [];
+  const errors = [];
+  const pushError = (code, offset, message, width = 1) => {
+    const loc = lineColAt(lineStarts, Math.min(Math.max(offset, 0), text2.length));
+    errors.push({
+      code,
+      path: logicalPath,
+      line: loc.line,
+      column: loc.column,
+      width: Math.max(1, width),
+      message
+    });
+  };
+  let pos = text2.charCodeAt(0) === 65279 ? 1 : 0;
+  const len = text2.length;
+  while (pos < len) {
+    while (pos < len && isWhitespace(text2.charCodeAt(pos))) pos += 1;
+    if (pos >= len) break;
+    if (blocks.length >= MAX_TOP_LEVEL_BLOCKS) {
+      pushError("vue-sfc-malformed", pos, "Vue SFC exceeds top-level block bound");
+      break;
+    }
+    if (text2.startsWith("<!--", pos)) {
+      const endComment = text2.indexOf("-->", pos + 4);
+      if (endComment < 0) {
+        pushError("vue-sfc-malformed", pos, "unterminated HTML comment in Vue SFC", 4);
+        break;
+      }
+      pos = endComment + 3;
+      continue;
+    }
+    if (text2.charCodeAt(pos) !== 60) {
+      pushError("vue-sfc-malformed", pos, "unexpected top-level text outside Vue SFC block");
+      break;
+    }
+    if (pos + 1 < len && text2.charCodeAt(pos + 1) === 47) {
+      pushError("vue-sfc-malformed", pos, "unexpected closing tag at top level of Vue SFC", 2);
+      break;
+    }
+    const open = parseOpenTag(text2, pos);
+    if (open.error) {
+      pushError("vue-sfc-malformed", open.offset, open.error);
+      break;
+    }
+    const startLoc = lineColAt(lineStarts, pos);
+    if (open.selfClosing) {
+      blocks.push({
+        type: open.tagName,
+        attrs: open.attrs,
+        attrOffsets: open.attrOffsets,
+        start: pos,
+        contentStart: open.end,
+        contentEnd: open.end,
+        end: open.end,
+        line: startLoc.line,
+        column: startLoc.column
+      });
+      pos = open.end;
+      continue;
+    }
+    const closed = open.tagName === "script" || open.tagName === "style" ? findRawtextClose(text2, open.tagName, open.end) : findNestedBlockClose(text2, open.tagName, open.end);
+    if (!closed) {
+      pushError("vue-sfc-malformed", pos, `unclosed <${open.tagName}> block in Vue SFC`, open.tagName.length + 2);
+      break;
+    }
+    if (closed.error) {
+      pushError("vue-sfc-malformed", closed.offset, closed.error);
+      break;
+    }
+    blocks.push({
+      type: open.tagName,
+      attrs: open.attrs,
+      attrOffsets: open.attrOffsets,
+      start: pos,
+      contentStart: open.end,
+      contentEnd: closed.contentEnd,
+      end: closed.blockEnd,
+      line: startLoc.line,
+      column: startLoc.column
+    });
+    pos = closed.blockEnd;
+  }
+  return { blocks, errors, lineStarts };
+}
+function scriptHasDefaultExport(text2, ast) {
+  if (!text2 || !ast?.createScanner) return false;
+  const kind = ast.SyntaxKind;
+  const scanner = ast.createScanner(true, ast.LanguageVariant.Standard, text2);
+  let braceDepth = 0;
+  let token = scanner.scan();
+  while (token !== kind.EndOfFile) {
+    if (token === kind.OpenBraceToken) {
+      braceDepth += 1;
+    } else if (token === kind.CloseBraceToken) {
+      braceDepth = Math.max(0, braceDepth - 1);
+    } else if (token === kind.ExportKeyword && braceDepth === 0) {
+      token = scanner.scan();
+      if (token === kind.DefaultKeyword) return true;
+      if (token === kind.OpenBraceToken) {
+        let sawAs = false;
+        braceDepth += 1;
+        token = scanner.scan();
+        while (token !== kind.EndOfFile && braceDepth > 0) {
+          if (token === kind.OpenBraceToken) braceDepth += 1;
+          else if (token === kind.CloseBraceToken) braceDepth -= 1;
+          else if (token === kind.AsKeyword) sawAs = true;
+          else if (sawAs && token === kind.DefaultKeyword) return true;
+          else sawAs = false;
+          token = scanner.scan();
+        }
+        continue;
+      }
+      continue;
+    }
+    token = scanner.scan();
+  }
+  return false;
+}
+function buildLinePreservingVirtualScript(sourceText, spans) {
+  const sorted = [...spans].sort((a, b) => a.contentStart - b.contentStart);
+  const parts = [];
+  let cursor = 0;
+  const blank = (segment) => segment.replace(/[^\r\n]/g, " ");
+  for (const span of sorted) {
+    if (span.contentStart > cursor) {
+      parts.push(blank(sourceText.slice(cursor, span.contentStart)));
+    }
+    parts.push(sourceText.slice(span.contentStart, span.contentEnd));
+    cursor = span.contentEnd;
+  }
+  if (cursor < sourceText.length) {
+    parts.push(blank(sourceText.slice(cursor)));
+  }
+  return parts.join("");
+}
+function projectVueSfc(sourceText, logicalPath, ast) {
+  const parsed = parseVueSfc(sourceText, logicalPath);
+  const errors = [...parsed.errors];
+  const uncertainty = [];
+  const pushError = (code, offset, message, width = 1) => {
+    const loc = lineColAt(parsed.lineStarts, Math.min(Math.max(offset, 0), sourceText.length));
+    errors.push({
+      code,
+      path: logicalPath,
+      line: loc.line,
+      column: loc.column,
+      width: Math.max(1, width),
+      message
+    });
+  };
+  let templateBlock = null;
+  let scriptBlock = null;
+  let scriptSetupBlock = null;
+  let styleCount = 0;
+  const customBlocks = [];
+  for (const block of parsed.blocks) {
+    if (block.type === "template") {
+      if (templateBlock !== null) {
+        pushError("vue-sfc-malformed", block.start, "Vue SFC cannot contain more than one <template> block", 10);
+        continue;
+      }
+      templateBlock = block;
+      if (Object.hasOwn(block.attrs, "src")) {
+        pushError("vue-sfc-unsupported-block", block.attrOffsets.src ?? block.start, "external <template src> is unsupported in static SFC scan", 3);
+      }
+      if (Object.hasOwn(block.attrs, "lang")) {
+        const lang = typeof block.attrs.lang === "string" ? block.attrs.lang.trim().toLowerCase() : "";
+        if (!SUPPORTED_TEMPLATE_LANGS.has(lang)) {
+          pushError("vue-sfc-unsupported-block", block.attrOffsets.lang ?? block.start, `unsupported <template lang="${lang}"> in Vue SFC`, 4);
+        }
+      }
+    } else if (block.type === "script") {
+      const isSetup = Object.hasOwn(block.attrs, "setup");
+      if (isSetup) {
+        if (scriptSetupBlock !== null) {
+          pushError("vue-sfc-malformed", block.start, "Vue SFC cannot contain more than one <script setup> block", 7);
+          continue;
+        }
+        scriptSetupBlock = block;
+      } else {
+        if (scriptBlock !== null) {
+          pushError("vue-sfc-malformed", block.start, "Vue SFC cannot contain more than one <script> block", 7);
+          continue;
+        }
+        scriptBlock = block;
+      }
+      if (Object.hasOwn(block.attrs, "src")) {
+        pushError("vue-sfc-external-script", block.attrOffsets.src ?? block.start, "external <script src> is unsupported; keep script inline inside readRoots", 3);
+      }
+      if (Object.hasOwn(block.attrs, "generic")) {
+        pushError("vue-sfc-unsupported-block", block.attrOffsets.generic ?? block.start, "generic <script setup generic=...> is outside the documented Vue SFC subset", 7);
+      }
+      for (const attr of Object.keys(block.attrs)) {
+        if (!ALLOWED_SCRIPT_ATTRS.has(attr)) {
+          pushError("vue-sfc-unsupported-block", block.attrOffsets[attr] ?? block.start, `unsupported attribute '${attr}' on <script> block`, attr.length);
+        }
+      }
+      if (Object.hasOwn(block.attrs, "lang")) {
+        const lang = typeof block.attrs.lang === "string" ? block.attrs.lang.trim().toLowerCase() : "";
+        if (!SUPPORTED_SCRIPT_LANGS.has(lang)) {
+          pushError("vue-sfc-unsupported-lang", block.attrOffsets.lang ?? block.start, `unsupported script language '${lang}' in Vue SFC`, 4);
+        }
+      }
+    } else if (block.type === "style") {
+      styleCount += 1;
+    } else {
+      customBlocks.push(block.type);
+      pushError("vue-sfc-unsupported-block", block.start, `unsupported custom block <${block.type}> in Vue SFC`, block.type.length + 2);
+    }
+  }
+  const hasTemplate = templateBlock !== null;
+  if (hasTemplate) {
+    uncertainty.push({
+      path: logicalPath,
+      kind: "any-surface",
+      detail: "vue-template-unassessed",
+      line: templateBlock.line
+    });
+  }
+  if (parsed.blocks.length === 0 && errors.length === 0) {
+    pushError("vue-sfc-malformed", 0, "Vue SFC contains no top-level blocks");
+  }
+  const scriptBlocks = [scriptBlock, scriptSetupBlock].filter(Boolean);
+  const langOf = (block) => {
+    if (!block) return null;
+    if (!Object.hasOwn(block.attrs, "lang")) return "js";
+    return typeof block.attrs.lang === "string" ? block.attrs.lang.trim().toLowerCase() : "";
+  };
+  const normalLang = langOf(scriptBlock);
+  const setupLang = langOf(scriptSetupBlock);
+  const effectiveLang = normalLang === "tsx" || setupLang === "tsx" || normalLang === "jsx" || setupLang === "jsx" ? "tsx" : normalLang || setupLang || null;
+  const dir = logicalPath.includes("/") ? logicalPath.slice(0, logicalPath.lastIndexOf("/")) : "";
+  const baseName = logicalPath.includes("/") ? logicalPath.slice(logicalPath.lastIndexOf("/") + 1) : logicalPath;
+  const stem = baseName.slice(0, -".vue".length);
+  const shimPath = dir ? `${dir}/${stem}.d.vue.ts` : `${stem}.d.vue.ts`;
+  const shimHostPath = `/lekalo/project/${shimPath}`;
+  if (errors.length > 0) {
+    return {
+      path: logicalPath,
+      frontend: VUE_SFC_FRONTEND,
+      status: "error",
+      hasTemplate,
+      templateLine: templateBlock?.line ?? null,
+      templateAssessed: false,
+      hasScript: scriptBlock !== null,
+      hasScriptSetup: scriptSetupBlock !== null,
+      scriptLang: effectiveLang,
+      styleCount,
+      customBlocks,
+      virtualPath: null,
+      virtualHostPath: null,
+      virtualText: null,
+      shimPath: null,
+      shimHostPath: null,
+      shimText: null,
+      errors,
+      uncertainty
+    };
+  }
+  if (scriptBlocks.length === 0) {
+    const shimText2 = "declare const __lekaloVueDefault: Record<string, never>;\nexport default __lekaloVueDefault;\n";
+    return {
+      path: logicalPath,
+      frontend: VUE_SFC_FRONTEND,
+      status: "template-only",
+      hasTemplate,
+      templateLine: templateBlock?.line ?? null,
+      templateAssessed: false,
+      hasScript: false,
+      hasScriptSetup: false,
+      scriptLang: null,
+      styleCount,
+      customBlocks,
+      virtualPath: null,
+      virtualHostPath: null,
+      virtualText: null,
+      shimPath,
+      shimHostPath,
+      shimText: shimText2,
+      errors: [],
+      uncertainty
+    };
+  }
+  const virtualExt = effectiveLang === "tsx" ? "tsx" : "ts";
+  const virtualPath = `${logicalPath}.__lekalo_vue__.${virtualExt}`;
+  const virtualHostPath = `/lekalo/project/${virtualPath}`;
+  const virtualText = buildLinePreservingVirtualScript(sourceText, scriptBlocks);
+  const virtualModuleSpecifier = `./${baseName}.__lekalo_vue__`;
+  const hasDefault = scriptBlock !== null && scriptHasDefaultExport(sourceText.slice(scriptBlock.contentStart, scriptBlock.contentEnd), ast);
+  const shimText = hasDefault ? `export * from ${JSON.stringify(virtualModuleSpecifier)};
+export { default } from ${JSON.stringify(virtualModuleSpecifier)};
+` : `export * from ${JSON.stringify(virtualModuleSpecifier)};
+declare const __lekaloVueDefault: Record<string, never>;
+export default __lekaloVueDefault;
+`;
+  return {
+    path: logicalPath,
+    frontend: VUE_SFC_FRONTEND,
+    status: "ok",
+    hasTemplate,
+    templateLine: templateBlock?.line ?? null,
+    templateAssessed: false,
+    hasScript: scriptBlock !== null,
+    hasScriptSetup: scriptSetupBlock !== null,
+    scriptLang: effectiveLang,
+    styleCount,
+    customBlocks,
+    virtualPath,
+    virtualHostPath,
+    virtualText,
+    shimPath,
+    shimHostPath,
+    shimText,
+    errors: [],
+    uncertainty
+  };
+}
+
 // src/scanner.mjs
 var IDENTITY_DOMAIN = "lekalo.ts.native.v1";
 var SIGNATURE_DOMAIN = "lekalo.ts.signature.v1";
@@ -33387,7 +33924,7 @@ function isObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function sha256Hex4(text2) {
-  return createHash6("sha256").update(text2, "utf8").digest("hex");
+  return Buffer.isBuffer(text2) ? createHash6("sha256").update(text2).digest("hex") : createHash6("sha256").update(text2, "utf8").digest("hex");
 }
 function canonicalText(value) {
   if (value === null) return "null";
@@ -33532,7 +34069,7 @@ function enumerateInventory(permittedRoot, roots, profile) {
   }
   return { files, directories };
 }
-var SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".d.mts", ".d.cts"];
+var SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".d.mts", ".d.cts", ".vue"];
 var CONFIG_NAMES = ["tsconfig.json", "jsconfig.json"];
 var PACKAGE_NAME = "package.json";
 function isSourceFile2(path) {
@@ -33557,9 +34094,14 @@ function buildInputManifest(inventory, readBytes) {
     }
     totalBytes += file4.size;
     const base = file4.path.split("/").pop();
-    const digest3 = sha256Hex4(readBytes(file4.path).toString("utf8"));
+    const rawBytes = readBytes(file4.path);
+    const digest3 = sha256Hex4(rawBytes);
     if (isSourceFile2(file4.path) || isDeclarationFile(file4.path)) {
-      sourceFiles.push({ path: file4.path, digest: digest3, declaration: isDeclarationFile(file4.path) });
+      const entry = { path: file4.path, digest: digest3, declaration: isDeclarationFile(file4.path) };
+      if (isVueFile(file4.path)) {
+        entry.frontend = `${VUE_SFC_FRONTEND.id}@${VUE_SFC_FRONTEND.version}`;
+      }
+      sourceFiles.push(entry);
     } else if (isConfigFile(file4.path)) {
       configFiles.push({ path: file4.path, digest: digest3 });
     } else if (base === PACKAGE_NAME) {
@@ -33705,7 +34247,7 @@ function resolveExtendedConfig(parent, base, inputs, readBytes, packageFiles) {
     if (dir === ".") return null;
   }
 }
-function createRestrictedHost({ ts: ts2, inventorySet, readBytes, libMap, logicalToHost, depsMap }) {
+function createRestrictedHost({ ts: ts2, inventorySet, readBytes, libMap, logicalToHost, depsMap, virtualFiles = null }) {
   const sourceFileCache = /* @__PURE__ */ new Map();
   const existsCache = /* @__PURE__ */ new Map();
   const denied = [];
@@ -33730,7 +34272,9 @@ function createRestrictedHost({ ts: ts2, inventorySet, readBytes, libMap, logica
       const key = normalized;
       if (existsCache.has(key)) return existsCache.get(key);
       let result;
-      if (resolveInventory(normalized) !== void 0) {
+      if (virtualFiles !== null && virtualFiles.has(normalized)) {
+        result = true;
+      } else if (resolveInventory(normalized) !== void 0) {
         result = true;
       } else if (/^\/lekalo\/libs\/lib(\..+)?\.d\.ts$/.test(normalized) && libMap.has(normalized.split("/").pop())) {
         result = true;
@@ -33745,6 +34289,9 @@ function createRestrictedHost({ ts: ts2, inventorySet, readBytes, libMap, logica
     },
     readFile(hostName) {
       const normalized = hostName.replaceAll("\\", "/");
+      if (virtualFiles !== null && virtualFiles.has(normalized)) {
+        return virtualFiles.get(normalized).text;
+      }
       const logical2 = resolveInventory(normalized);
       if (logical2 !== void 0) {
         return readBytes(logical2).toString("utf8");
@@ -33958,7 +34505,8 @@ function buildSignatureGraph({ ts: ts2, checker, symbol, program, context }) {
   const location = symbol.declarations?.[0] ?? program.getSourceFiles()[0];
   const valueType = (hasOwnDecl ? checker.getTypeOfSymbol(symbol) : void 0) ?? checker.getTypeOfSymbolAtLocation(symbol, location);
   const type = symbol.flags & (ts2.SymbolFlags.Interface | ts2.SymbolFlags.TypeAlias | ts2.SymbolFlags.Class | ts2.SymbolFlags.Enum) ? checker.getDeclaredTypeOfSymbol(symbol) : valueType;
-  const cacheByType = context?.signatureDigestCache;
+  const isVueSymbol = typeof context?.currentModulePath === "string" && isVueFile(context.currentModulePath);
+  const cacheByType = isVueSymbol ? context?.vueSignatureDigestCache : context?.signatureDigestCache;
   if (cacheByType && type && typeof type === "object" && valueType && typeof valueType === "object") {
     const cached = cacheByType.get(type)?.get(valueType);
     if (cached !== void 0) return { graph: null, digest: cached };
@@ -33976,6 +34524,7 @@ function buildSignatureGraph({ ts: ts2, checker, symbol, program, context }) {
   }
   const graph = {
     policy: SIGNATURE_POLICY_VERSION,
+    ...isVueSymbol ? { vueFrontend: `${VUE_SFC_FRONTEND.id}@${VUE_SFC_FRONTEND.version}` } : {},
     value: visit(type, 0),
     call: callGraph(callSignatures),
     construct: callGraph(constructSignatures),
@@ -33995,14 +34544,15 @@ function buildSignatureGraph({ ts: ts2, checker, symbol, program, context }) {
 }
 function signatureGraphOfSymbol({ ts: ts2, checker, symbol, program, depthBudget, context }) {
   void depthBudget;
-  return buildSignatureGraph({ ts: ts2, checker, symbol, program, context: context ? { ...context, signatureDigestCache: null } : context }).graph;
+  return buildSignatureGraph({ ts: ts2, checker, symbol, program, context: context ? { ...context, signatureDigestCache: null, vueSignatureDigestCache: null } : context }).graph;
 }
 function signatureDigestOfSymbol({ ts: ts2, checker, symbol, program, context }) {
   const built = buildSignatureGraph({ ts: ts2, checker, symbol, program, context });
   if (built.digest !== null) return built.digest;
   const digest3 = built.graph ? signatureDigest(built.graph) : null;
   if (digest3 !== null && built.cacheKey && context) {
-    const cache = context.signatureDigestCache ??= /* @__PURE__ */ new WeakMap();
+    const isVueSymbol = typeof context.currentModulePath === "string" && isVueFile(context.currentModulePath);
+    const cache = isVueSymbol ? context.vueSignatureDigestCache ??= /* @__PURE__ */ new WeakMap() : context.signatureDigestCache ??= /* @__PURE__ */ new WeakMap();
     const [type, valueType] = built.cacheKey;
     let byValue = cache.get(type);
     if (!byValue) {
@@ -34125,121 +34675,132 @@ function declarationNameNode(ts2, node) {
   return null;
 }
 function indexSourceFile({ ts: ts2, checker, sourceFile, modulePath, packageIndex, index, context }) {
-  const isDeclaration = isDeclarationFile(modulePath);
-  const seenSymbols = context.seenSymbols ??= /* @__PURE__ */ new Set();
-  if (checker.__prefetchSymbolsAtLocations) {
-    const nameNodes = [];
-    const collectNames = (node) => {
-      const nameNode = declarationNameNode(ts2, node);
-      if (nameNode) nameNodes.push(nameNode);
-      ts2.forEachChild(node, collectNames);
-    };
-    collectNames(sourceFile);
-    if (nameNodes.length > 0) {
-      checker.__prefetchSymbolsAtLocations(nameNodes);
-      if (checker.__prefetchTypesOfSymbols) {
-        const symbols = [];
-        for (const nameNode of nameNodes) {
-          const sym = checker.getSymbolAtLocation(nameNode);
-          if (sym && sym.name) symbols.push(sym);
+  const previousModulePath = context.currentModulePath;
+  context.currentModulePath = modulePath;
+  try {
+    const isDeclaration = isDeclarationFile(modulePath);
+    const seenSymbols = context.seenSymbols ??= /* @__PURE__ */ new Set();
+    if (checker.__prefetchSymbolsAtLocations) {
+      const nameNodes = [];
+      const collectNames = (node) => {
+        const nameNode = declarationNameNode(ts2, node);
+        if (nameNode) nameNodes.push(nameNode);
+        ts2.forEachChild(node, collectNames);
+      };
+      collectNames(sourceFile);
+      if (nameNodes.length > 0) {
+        checker.__prefetchSymbolsAtLocations(nameNodes);
+        if (checker.__prefetchTypesOfSymbols) {
+          const symbols = [];
+          for (const nameNode of nameNodes) {
+            const sym = checker.getSymbolAtLocation(nameNode);
+            if (sym && sym.name) symbols.push(sym);
+          }
+          if (symbols.length > 0) checker.__prefetchTypesOfSymbols(symbols);
         }
-        if (symbols.length > 0) checker.__prefetchTypesOfSymbols(symbols);
       }
     }
-  }
-  const locator = packageLocatorFor(modulePath, packageIndex);
-  const walk = (node, parentNative, parentName) => {
-    if (context.exceeded()) return;
-    let symbol = null;
-    let family = null;
-    let slot = "instance";
-    if (node.kind === ts2.SyntaxKind.ClassDeclaration || node.kind === ts2.SyntaxKind.ClassExpression) {
-      symbol = node.name ? checker.getSymbolAtLocation(node.name) : null;
-      family = "class";
-      slot = "static";
-    } else if (node.kind === ts2.SyntaxKind.InterfaceDeclaration) {
-      symbol = checker.getSymbolAtLocation(node.name);
-      family = "interface";
-    } else if (node.kind === ts2.SyntaxKind.TypeAliasDeclaration) {
-      symbol = checker.getSymbolAtLocation(node.name);
-      family = "type-alias";
-    } else if (node.kind === ts2.SyntaxKind.EnumDeclaration) {
-      symbol = checker.getSymbolAtLocation(node.name);
-      family = "enum";
-    } else if (node.kind === ts2.SyntaxKind.FunctionDeclaration) {
-      symbol = node.name ? checker.getSymbolAtLocation(node.name) : null;
-      family = "function";
-    } else if (node.kind === ts2.SyntaxKind.VariableDeclaration || node.kind === ts2.SyntaxKind.PropertySignature || node.kind === ts2.SyntaxKind.PropertyDeclaration) {
-      const nameNode = node.name;
-      if (nameNode && nameNode.kind === ts2.SyntaxKind.Identifier) {
-        symbol = checker.getSymbolAtLocation(nameNode);
-        family = node.kind === ts2.SyntaxKind.PropertySignature || node.kind === ts2.SyntaxKind.PropertyDeclaration ? "property" : "variable";
-        if (node.kind === ts2.SyntaxKind.PropertyDeclaration && ts2.getCombinedModifierFlags(node) & ts2.ModifierFlags.Static) {
-          slot = "static";
-        }
-      }
-    } else if (node.kind === ts2.SyntaxKind.MethodDeclaration || node.kind === ts2.SyntaxKind.MethodSignature || node.kind === ts2.SyntaxKind.GetAccessor || node.kind === ts2.SyntaxKind.SetAccessor) {
-      if (node.name?.kind === ts2.SyntaxKind.Identifier) {
+    const locator = packageLocatorFor(modulePath, packageIndex);
+    const walk = (node, parentNative, parentName) => {
+      if (context.exceeded()) return;
+      let symbol = null;
+      let family = null;
+      let slot = "instance";
+      if (node.kind === ts2.SyntaxKind.ClassDeclaration || node.kind === ts2.SyntaxKind.ClassExpression) {
+        symbol = node.name ? checker.getSymbolAtLocation(node.name) : null;
+        family = "class";
+        slot = "static";
+      } else if (node.kind === ts2.SyntaxKind.InterfaceDeclaration) {
         symbol = checker.getSymbolAtLocation(node.name);
-        family = "method";
-        if (ts2.getCombinedModifierFlags(node) & ts2.ModifierFlags.Static) {
-          slot = "static";
+        family = "interface";
+      } else if (node.kind === ts2.SyntaxKind.TypeAliasDeclaration) {
+        symbol = checker.getSymbolAtLocation(node.name);
+        family = "type-alias";
+      } else if (node.kind === ts2.SyntaxKind.EnumDeclaration) {
+        symbol = checker.getSymbolAtLocation(node.name);
+        family = "enum";
+      } else if (node.kind === ts2.SyntaxKind.FunctionDeclaration) {
+        symbol = node.name ? checker.getSymbolAtLocation(node.name) : null;
+        family = "function";
+      } else if (node.kind === ts2.SyntaxKind.VariableDeclaration || node.kind === ts2.SyntaxKind.PropertySignature || node.kind === ts2.SyntaxKind.PropertyDeclaration) {
+        const nameNode = node.name;
+        if (nameNode && nameNode.kind === ts2.SyntaxKind.Identifier) {
+          symbol = checker.getSymbolAtLocation(nameNode);
+          family = node.kind === ts2.SyntaxKind.PropertySignature || node.kind === ts2.SyntaxKind.PropertyDeclaration ? "property" : "variable";
+          if (node.kind === ts2.SyntaxKind.PropertyDeclaration && ts2.getCombinedModifierFlags(node) & ts2.ModifierFlags.Static) {
+            slot = "static";
+          }
+        }
+      } else if (node.kind === ts2.SyntaxKind.MethodDeclaration || node.kind === ts2.SyntaxKind.MethodSignature || node.kind === ts2.SyntaxKind.GetAccessor || node.kind === ts2.SyntaxKind.SetAccessor) {
+        if (node.name?.kind === ts2.SyntaxKind.Identifier) {
+          symbol = checker.getSymbolAtLocation(node.name);
+          family = "method";
+          if (ts2.getCombinedModifierFlags(node) & ts2.ModifierFlags.Static) {
+            slot = "static";
+          }
         }
       }
-    }
-    if (symbol && symbol.name && family) {
-      const qualifiedName = parentName ? `${parentName}.${symbol.name}` : lexicalQualifiedName(ts2, checker, symbol);
-      const declaredFamily = declarationFamily(ts2, symbol);
-      const effectiveFamily = declaredFamily === "symbol" ? family : declaredFamily;
-      const tuple = nativeIdentityTuple({
-        locator,
-        modulePath,
-        qualifiedName,
-        family: effectiveFamily,
-        slot
-      });
-      const native = nativeId(tuple);
-      const dedupeKey = `${modulePath}\0${native}`;
-      if (!seenSymbols.has(dedupeKey)) {
-        seenSymbols.add(dedupeKey);
-        const start = node.getStart(sourceFile);
-        const end = node.getEnd();
-        const startLine = sourceFile.getLineAndCharacterOfPosition(start);
-        const endLine = sourceFile.getLineAndCharacterOfPosition(end);
-        const signature = signatureDigestOfSymbol({ ts: ts2, checker, symbol, program: context.program, context });
-        const jsdoc = symbol.getDocumentationComment && hasPotentialJsDoc(ts2, symbol) ? symbol.getDocumentationComment(checker).map((part) => part.text ?? "").join("").slice(0, 256) : null;
-        index.symbols.push(makeSymbolRow({
-          native,
-          family: effectiveFamily,
-          qualifiedName,
+      if (symbol && symbol.name && family) {
+        const qualifiedName = parentName ? `${parentName}.${symbol.name}` : lexicalQualifiedName(ts2, checker, symbol);
+        const declaredFamily = declarationFamily(ts2, symbol);
+        const effectiveFamily = declaredFamily === "symbol" ? family : declaredFamily;
+        const tuple = nativeIdentityTuple({
+          locator,
           modulePath,
-          line: startLine.line + 1,
-          endLine: endLine.line + 1,
-          signature,
-          isDeclaration,
-          slot,
-          jsdoc: jsdoc === "" ? null : jsdoc,
-          memberOf: parentNative
-        }));
-        (context.nativeByDeclaration ??= /* @__PURE__ */ new Map()).set(node, native);
-        (context.symbolRows ??= /* @__PURE__ */ new Map()).set(symbol, {
-          native,
-          module: modulePath,
           qualifiedName,
-          signature,
-          jsdoc: jsdoc === "" ? null : jsdoc
+          family: effectiveFamily,
+          slot
         });
-        parentNative = native;
-        parentName = qualifiedName;
+        const native = nativeId(tuple);
+        const dedupeKey = `${modulePath}\0${native}`;
+        if (!seenSymbols.has(dedupeKey)) {
+          seenSymbols.add(dedupeKey);
+          const start = node.getStart(sourceFile);
+          const end = node.getEnd();
+          const startLine = sourceFile.getLineAndCharacterOfPosition(start);
+          const endLine = sourceFile.getLineAndCharacterOfPosition(end);
+          const signature = signatureDigestOfSymbol({ ts: ts2, checker, symbol, program: context.program, context });
+          const jsdoc = symbol.getDocumentationComment && hasPotentialJsDoc(ts2, symbol) ? symbol.getDocumentationComment(checker).map((part) => part.text ?? "").join("").slice(0, 256) : null;
+          index.symbols.push(makeSymbolRow({
+            native,
+            family: effectiveFamily,
+            qualifiedName,
+            modulePath,
+            line: startLine.line + 1,
+            endLine: endLine.line + 1,
+            signature,
+            isDeclaration,
+            slot,
+            jsdoc: jsdoc === "" ? null : jsdoc,
+            memberOf: parentNative
+          }));
+          (context.nativeByDeclaration ??= /* @__PURE__ */ new Map()).set(node, native);
+          (context.symbolRows ??= /* @__PURE__ */ new Map()).set(symbol, {
+            native,
+            module: modulePath,
+            qualifiedName,
+            signature,
+            jsdoc: jsdoc === "" ? null : jsdoc
+          });
+          parentNative = native;
+          parentName = qualifiedName;
+        }
       }
-    }
-    ts2.forEachChild(node, (child) => walk(child, parentNative, parentName));
-  };
-  walk(sourceFile, null, null);
+      ts2.forEachChild(node, (child) => walk(child, parentNative, parentName));
+    };
+    walk(sourceFile, null, null);
+  } finally {
+    context.currentModulePath = previousModulePath;
+  }
+}
+function isVueShimFile(hostFileName, context) {
+  if (typeof hostFileName !== "string" || !context?.vueShimFiles) return false;
+  return context.vueShimFiles.has(hostFileName.split("\\").join("/"));
 }
 function indexExports({ ts: ts2, checker, program, packageIndex, index, context }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
     if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
@@ -34285,6 +34846,7 @@ function indexReferences({ ts: ts2, checker, program, context, index }) {
   };
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
@@ -34424,6 +34986,7 @@ var ROUTE_OR_TEST_CALLEES = /* @__PURE__ */ new Set([
 function indexRoutesAndTests({ ts: ts2, checker, program, context, index }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
@@ -34533,6 +35096,7 @@ function collectDiagnostics({ ts: ts2, program, context, index }) {
   const push = (diagnostic, sourceFile) => {
     if (index.diagnostics.length >= MAX_DIAGNOSTICS) return;
     const file4 = diagnostic.file ?? sourceFile;
+    if (file4 && isVueShimFile(file4.fileName, context)) return;
     const path = file4 ? normalizeModulePath(file4.fileName, context) : null;
     if (file4 && (path === null || isNodeModulesPath(path))) return;
     const position = file4 && diagnostic.start !== void 0 ? file4.getLineAndCharacterOfPosition(diagnostic.start) : null;
@@ -34550,6 +35114,7 @@ function collectDiagnostics({ ts: ts2, program, context, index }) {
   for (const diagnostic of program.getGlobalDiagnostics()) push(diagnostic);
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     for (const diagnostic of program.getSyntacticDiagnostics(sourceFile)) push(diagnostic, sourceFile);
     for (const diagnostic of program.getSemanticDiagnostics(sourceFile)) push(diagnostic, sourceFile);
   }
@@ -34558,6 +35123,7 @@ function collectAnySurfaces({ ts: ts2, checker, program, context, index }) {
   const rootAnyCache = /* @__PURE__ */ new WeakMap();
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
@@ -34692,18 +35258,80 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   }));
   index.diagnostics = diagnostics;
   const inventorySet = buildInventorySet(manifest);
+  const vueVirtualFiles = /* @__PURE__ */ new Map();
+  const vueShimFiles = /* @__PURE__ */ new Set();
+  const vueProjections = /* @__PURE__ */ new Map();
+  const vueRecords = [];
+  for (const file4 of manifest.sourceFiles) {
+    if (!isVueFile(file4.path) || isNodeModulesPath(file4.path)) continue;
+    const projection = projectVueSfc(readBytes(file4.path).toString("utf8"), file4.path, ast_exports);
+    vueProjections.set(file4.path, projection);
+    vueRecords.push({
+      path: projection.path,
+      digest: file4.digest,
+      status: projection.status,
+      hasScript: projection.hasScript,
+      hasScriptSetup: projection.hasScriptSetup,
+      scriptLang: projection.scriptLang,
+      hasTemplate: projection.hasTemplate,
+      templateLine: projection.templateLine,
+      templateAssessed: false,
+      styleCount: projection.styleCount,
+      customBlocks: projection.customBlocks
+    });
+    for (const err of projection.errors) {
+      if (index.diagnostics.length < MAX_DIAGNOSTICS) {
+        index.diagnostics.push({
+          code: err.code,
+          severity: "error",
+          path: err.path,
+          line: err.line,
+          column: err.column,
+          width: err.width,
+          message: err.message.slice(0, 256)
+        });
+      }
+    }
+    for (const row of projection.uncertainty) {
+      if (index.anyUncertainty.length < MAX_DIAGNOSTICS) {
+        index.anyUncertainty.push(row);
+      }
+    }
+    if (projection.virtualPath && projection.virtualText !== null) {
+      vueVirtualFiles.set(projection.virtualPath, { text: projection.virtualText, originalPath: file4.path, isShim: false });
+      vueVirtualFiles.set(projection.virtualHostPath, { text: projection.virtualText, originalPath: file4.path, isShim: false });
+      inventorySet.set(projection.virtualPath, file4.path);
+      inventorySet.set(projection.virtualHostPath, file4.path);
+    }
+    if (projection.shimPath && projection.shimText !== null && !inventorySet.has(projection.shimPath)) {
+      vueVirtualFiles.set(projection.shimPath, { text: projection.shimText, originalPath: file4.path, isShim: true });
+      vueVirtualFiles.set(projection.shimHostPath, { text: projection.shimText, originalPath: file4.path, isShim: true });
+      inventorySet.set(projection.shimPath, file4.path);
+      inventorySet.set(projection.shimHostPath, file4.path);
+      vueShimFiles.add(projection.shimPath);
+      vueShimFiles.add(projection.shimHostPath);
+    }
+  }
+  const hasVue = vueRecords.length > 0;
+  if (hasVue) {
+    index.compiler = { ...index.compiler, vueSfcFrontend: VUE_SFC_FRONTEND };
+    index.vue = { frontend: VUE_SFC_FRONTEND, files: vueRecords };
+  }
   const drizzleClosure = embeddedDrizzleDeclarations();
   const drizzleAttachment = resolveDrizzleAttachment(manifest, readBytes, drizzleClosure);
   const drizzleDepsMap = drizzleAttachment.attached ? drizzleClosure.files : null;
+  const effectiveLibMap = hasVue ? new Map([...embeddedLibFiles(), [VUE_SFC_MACROS_LIB_NAME, VUE_SFC_MACROS_LIB_TEXT]]) : embeddedLibFiles();
   const { host, denied } = createRestrictedHost({
     ts: ts2,
     inventorySet,
     readBytes,
-    libMap: embeddedLibFiles(),
-    depsMap: drizzleDepsMap
+    libMap: effectiveLibMap,
+    depsMap: drizzleDepsMap,
+    virtualFiles: hasVue ? vueVirtualFiles : null
   });
   const context = {
     inventorySet,
+    vueShimFiles: hasVue ? vueShimFiles : null,
     program: null,
     exceeded: () => false
   };
@@ -34714,18 +35342,25 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
     module: ts2.ModuleKind.ESNext,
     moduleResolution: ts2.ModuleResolutionKind.Bundler,
     skipLibCheck: false,
-    allowJs: false
+    allowJs: false,
+    ...hasVue ? { allowArbitraryExtensions: true } : {}
   };
   const drizzlePaths = drizzleAttachment.attached ? drizzleClosureMapping(drizzleClosure) : {};
   if (!drizzlePaths) throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
   const plans = [];
   const configured = /* @__PURE__ */ new Set();
-  function addPlan(configPath, fileNames, parsedOptions) {
-    const options = { ...defaults, ...parsedOptions, noEmit: true, disableSourceOfProjectReferenceRedirect: true };
+  function addPlan(configPath, fileNames, parsedOptions, directory = null) {
+    const options = {
+      ...defaults,
+      ...parsedOptions,
+      ...hasVue ? { allowArbitraryExtensions: true } : {},
+      noEmit: true,
+      disableSourceOfProjectReferenceRedirect: true
+    };
     if (drizzleAttachment.attached) options.paths = { ...drizzlePaths, ...options.paths };
     const roots2 = new Set(fileNames);
     for (const root of roots2) configured.add(root);
-    plans.push({ configPath, roots: roots2, options });
+    plans.push({ configPath, directory, roots: roots2, options });
   }
   for (const project of projects) {
     const parsed = ts2.parseJsonConfigFileContent(
@@ -34735,7 +35370,7 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       void 0,
       `/lekalo/project/${project.configPath}`
     );
-    addPlan(project.configPath, parsed.fileNames, parsed.options);
+    addPlan(project.configPath, parsed.fileNames, parsed.options, project.directory);
     for (const diagnostic of parsed.errors) {
       if (index.diagnostics.length < MAX_DIAGNOSTICS) {
         index.diagnostics.push({
@@ -34748,8 +35383,43 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       }
     }
   }
-  const unconfigured = manifest.sourceFiles.filter((file4) => !isNodeModulesPath(file4.path)).map((file4) => `/lekalo/project/${file4.path}`).filter((path) => !configured.has(path));
+  if (hasVue) {
+    for (const [vuePath, projection] of vueProjections) {
+      if (!projection.virtualHostPath) continue;
+      let bestPlan = null;
+      for (const plan of plans) {
+        if (!plan.configPath) continue;
+        const dir = plan.directory;
+        const inDir = dir === "." || vuePath === dir || vuePath.startsWith(`${dir}/`);
+        if (!inDir) continue;
+        const planProject = projects.find((p) => p.configPath === plan.configPath);
+        if (Array.isArray(planProject?.raw?.files) && planProject.raw.files.length === 0 && !planProject.raw.include) {
+          continue;
+        }
+        if (bestPlan === null || (dir === "." ? 0 : dir.length) > (bestPlan.directory === "." ? 0 : bestPlan.directory.length)) {
+          bestPlan = plan;
+        }
+      }
+      if (bestPlan) {
+        bestPlan.roots.add(projection.virtualHostPath);
+        configured.add(projection.virtualHostPath);
+      }
+    }
+  }
+  const unconfigured = manifest.sourceFiles.filter((file4) => !isNodeModulesPath(file4.path)).map((file4) => {
+    if (isVueFile(file4.path)) {
+      return vueProjections.get(file4.path)?.virtualHostPath ?? null;
+    }
+    return `/lekalo/project/${file4.path}`;
+  }).filter((path) => path !== null && !configured.has(path));
   if (unconfigured.length || !plans.length) addPlan(null, unconfigured, {});
+  if (hasVue) {
+    for (const plan of plans) {
+      if ([...plan.roots].some((root) => vueVirtualFiles.has(root))) {
+        plan.roots.add(VUE_SFC_MACROS_LIB_PATH);
+      }
+    }
+  }
   programOptions = plans.length === 1 ? plans[0].options : plans.map(({ configPath, options }) => ({ configPath, options }));
   const active = plans.filter((plan) => plan.roots.size).sort((a, b) => (b.configPath?.split("/").length ?? 0) - (a.configPath?.split("/").length ?? 0));
   if (!active.length) return finalizeScan(index, manifest, profile, readView, programOptions);
@@ -34763,6 +35433,7 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   const checker = program.getTypeChecker();
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
     if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     indexSourceFile({
@@ -35183,7 +35854,7 @@ function semanticProposalFor(symbol, index) {
 function moduleSemanticAnchor(modulePath, index) {
   const pkg = owningPackage(modulePath, index);
   const scope = (pkg?.name ?? "project").replace(/^@/, "").split(/[\\/._-]+/).filter((part) => /^[a-z0-9]+$/i.test(part)).join("_").toLowerCase() || "project";
-  const suffix = modulePath.replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts)$/i, "").split("/").map((part) => part.replace(/^@/, "").replaceAll("@", "_")).filter((part) => part.length > 0).join(".");
+  const suffix = modulePath.replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts|vue)$/i, "").split("/").map((part) => part.replace(/^@/, "").replaceAll("@", "_")).filter((part) => part.length > 0).join(".");
   return scope + "." + suffix;
 }
 function owningPackage(modulePath, index) {

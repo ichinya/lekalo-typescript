@@ -53,6 +53,14 @@ import {
   groupNativeRoots,
   validNativeSymbols,
 } from "./native-symbols.mjs";
+import {
+  isVueFile,
+  projectVueSfc,
+  VUE_SFC_FRONTEND,
+  VUE_SFC_MACROS_LIB_NAME,
+  VUE_SFC_MACROS_LIB_PATH,
+  VUE_SFC_MACROS_LIB_TEXT,
+} from "./vue-sfc.mjs";
 
 // ---------------------------------------------------------------------------
 // 1. Bounds, domains, and small utilities.
@@ -92,7 +100,9 @@ function isObject(value) {
 }
 
 function sha256Hex(text) {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  return Buffer.isBuffer(text)
+    ? createHash("sha256").update(text).digest("hex")
+    : createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 /**
@@ -262,7 +272,7 @@ function enumerateInventory(permittedRoot, roots, profile) {
 // 3. Input manifest: the content-addressed identity of one scan.
 // ---------------------------------------------------------------------------
 
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".d.mts", ".d.cts"];
+const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".d.ts", ".d.mts", ".d.cts", ".vue"];
 const CONFIG_NAMES = ["tsconfig.json", "jsconfig.json"];
 const PACKAGE_NAME = "package.json";
 
@@ -290,9 +300,14 @@ function buildInputManifest(inventory, readBytes) {
     }
     totalBytes += file.size;
     const base = file.path.split("/").pop();
-    const digest = sha256Hex(readBytes(file.path).toString("utf8"));
+    const rawBytes = readBytes(file.path);
+    const digest = sha256Hex(rawBytes);
     if (isSourceFile(file.path) || isDeclarationFile(file.path)) {
-      sourceFiles.push({ path: file.path, digest, declaration: isDeclarationFile(file.path) });
+      const entry = { path: file.path, digest, declaration: isDeclarationFile(file.path) };
+      if (isVueFile(file.path)) {
+        entry.frontend = `${VUE_SFC_FRONTEND.id}@${VUE_SFC_FRONTEND.version}`;
+      }
+      sourceFiles.push(entry);
     } else if (isConfigFile(file.path)) {
       configFiles.push({ path: file.path, digest });
     } else if (base === PACKAGE_NAME) {
@@ -470,7 +485,7 @@ function resolveExtendedConfig(parent, base, inputs, readBytes, packageFiles) {
  * embedded library map. `denied` records uncertainty; `missing` is a
  * plain negative. No ts.sys, no default host spread, no environment.
  */
-function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHost, depsMap }) {
+function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHost, depsMap, virtualFiles = null }) {
   const sourceFileCache = new Map();
   const existsCache = new Map();
   const denied = [];
@@ -498,7 +513,9 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
       const key = normalized;
       if (existsCache.has(key)) return existsCache.get(key);
       let result;
-      if (resolveInventory(normalized) !== undefined) {
+      if (virtualFiles !== null && virtualFiles.has(normalized)) {
+        result = true;
+      } else if (resolveInventory(normalized) !== undefined) {
         result = true;
       } else if (/^\/lekalo\/libs\/lib(\..+)?\.d\.ts$/.test(normalized)
         && libMap.has(normalized.split("/").pop())) {
@@ -519,6 +536,9 @@ function createRestrictedHost({ ts, inventorySet, readBytes, libMap, logicalToHo
 
     readFile(hostName) {
       const normalized = hostName.replaceAll("\\", "/");
+      if (virtualFiles !== null && virtualFiles.has(normalized)) {
+        return virtualFiles.get(normalized).text;
+      }
       const logical = resolveInventory(normalized);
       if (logical !== undefined) {
         return readBytes(logical).toString("utf8");
@@ -791,7 +811,8 @@ function buildSignatureGraph({ ts, checker, symbol, program, context }) {
     ?? checker.getTypeOfSymbolAtLocation(symbol, location);
   const type = symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Class | ts.SymbolFlags.Enum)
     ? checker.getDeclaredTypeOfSymbol(symbol) : valueType;
-  const cacheByType = context?.signatureDigestCache;
+  const isVueSymbol = typeof context?.currentModulePath === "string" && isVueFile(context.currentModulePath);
+  const cacheByType = isVueSymbol ? context?.vueSignatureDigestCache : context?.signatureDigestCache;
   if (cacheByType && type && typeof type === "object" && valueType && typeof valueType === "object") {
     const cached = cacheByType.get(type)?.get(valueType);
     if (cached !== undefined) return { graph: null, digest: cached };
@@ -809,6 +830,7 @@ function buildSignatureGraph({ ts, checker, symbol, program, context }) {
   }
   const graph = {
     policy: SIGNATURE_POLICY_VERSION,
+    ...(isVueSymbol ? { vueFrontend: `${VUE_SFC_FRONTEND.id}@${VUE_SFC_FRONTEND.version}` } : {}),
     value: visit(type, 0),
     call: callGraph(callSignatures),
     construct: callGraph(constructSignatures),
@@ -832,7 +854,7 @@ function buildSignatureGraph({ ts, checker, symbol, program, context }) {
 
 function signatureGraphOfSymbol({ ts, checker, symbol, program, depthBudget, context }) {
   void depthBudget;
-  return buildSignatureGraph({ ts, checker, symbol, program, context: context ? { ...context, signatureDigestCache: null } : context }).graph;
+  return buildSignatureGraph({ ts, checker, symbol, program, context: context ? { ...context, signatureDigestCache: null, vueSignatureDigestCache: null } : context }).graph;
 }
 
 function signatureDigestOfSymbol({ ts, checker, symbol, program, context }) {
@@ -840,7 +862,10 @@ function signatureDigestOfSymbol({ ts, checker, symbol, program, context }) {
   if (built.digest !== null) return built.digest;
   const digest = built.graph ? signatureDigest(built.graph) : null;
   if (digest !== null && built.cacheKey && context) {
-    const cache = (context.signatureDigestCache ??= new WeakMap());
+    const isVueSymbol = typeof context.currentModulePath === "string" && isVueFile(context.currentModulePath);
+    const cache = isVueSymbol
+      ? (context.vueSignatureDigestCache ??= new WeakMap())
+      : (context.signatureDigestCache ??= new WeakMap());
     const [type, valueType] = built.cacheKey;
     let byValue = cache.get(type);
     if (!byValue) {
@@ -1023,6 +1048,9 @@ function declarationNameNode(ts, node) {
  * supporting evidence only.
  */
 function indexSourceFile({ ts, checker, sourceFile, modulePath, packageIndex, index, context }) {
+  const previousModulePath = context.currentModulePath;
+  context.currentModulePath = modulePath;
+  try {
   const isDeclaration = isDeclarationFile(modulePath);
   const seenSymbols = (context.seenSymbols ??= new Set());
   if (checker.__prefetchSymbolsAtLocations) {
@@ -1161,6 +1189,14 @@ function indexSourceFile({ ts, checker, sourceFile, modulePath, packageIndex, in
     ts.forEachChild(node, (child) => walk(child, parentNative, parentName));
   };
   walk(sourceFile, null, null);
+  } finally {
+    context.currentModulePath = previousModulePath;
+  }
+}
+
+function isVueShimFile(hostFileName, context) {
+  if (typeof hostFileName !== "string" || !context?.vueShimFiles) return false;
+  return context.vueShimFiles.has(hostFileName.split("\\").join("/"));
 }
 
 /**
@@ -1171,6 +1207,7 @@ function indexSourceFile({ ts, checker, sourceFile, modulePath, packageIndex, in
 function indexExports({ ts, checker, program, packageIndex, index, context }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
     if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
@@ -1233,6 +1270,7 @@ function indexReferences({ ts, checker, program, context, index }) {
   };
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
@@ -1407,6 +1445,7 @@ const ROUTE_OR_TEST_CALLEES = new Set([
 function indexRoutesAndTests({ ts, checker, program, context, index }) {
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const visit = (node) => {
@@ -1540,6 +1579,7 @@ function collectDiagnostics({ ts, program, context, index }) {
   const push = (diagnostic, sourceFile) => {
     if (index.diagnostics.length >= MAX_DIAGNOSTICS) return;
     const file = diagnostic.file ?? sourceFile;
+    if (file && isVueShimFile(file.fileName, context)) return;
     const path = file ? normalizeModulePath(file.fileName, context) : null;
     if (file && (path === null || isNodeModulesPath(path))) return; // library-internal diagnostics stay out
     const position = file && diagnostic.start !== undefined
@@ -1560,6 +1600,7 @@ function collectDiagnostics({ ts, program, context, index }) {
   for (const diagnostic of program.getGlobalDiagnostics()) push(diagnostic);
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     for (const diagnostic of program.getSyntacticDiagnostics(sourceFile)) push(diagnostic, sourceFile);
     for (const diagnostic of program.getSemanticDiagnostics(sourceFile)) push(diagnostic, sourceFile);
   }
@@ -1575,6 +1616,7 @@ function collectAnySurfaces({ ts, checker, program, context, index }) {
   const rootAnyCache = new WeakMap();
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const fromModule = normalizeModulePath(sourceFile.fileName, context);
     if (fromModule === null || isNodeModulesPath(fromModule)) continue;
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
@@ -1739,6 +1781,69 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
 
   // The host answers only from this inventory plus the embedded libs.
   const inventorySet = buildInventorySet(manifest);
+  // Issue #5: explicit Vue SFC script frontend — parses `.vue` files under
+  // readRoots/exclusions without executing code, maps virtual script inputs
+  // back to the real `.vue` path with 1-to-1 line/column alignment, and keeps
+  // `<template>` explicitly unassessed.
+  const vueVirtualFiles = new Map();
+  const vueShimFiles = new Set();
+  const vueProjections = new Map();
+  const vueRecords = [];
+  for (const file of manifest.sourceFiles) {
+    if (!isVueFile(file.path) || isNodeModulesPath(file.path)) continue;
+    const projection = projectVueSfc(readBytes(file.path).toString("utf8"), file.path, compilerAst);
+    vueProjections.set(file.path, projection);
+    vueRecords.push({
+      path: projection.path,
+      digest: file.digest,
+      status: projection.status,
+      hasScript: projection.hasScript,
+      hasScriptSetup: projection.hasScriptSetup,
+      scriptLang: projection.scriptLang,
+      hasTemplate: projection.hasTemplate,
+      templateLine: projection.templateLine,
+      templateAssessed: false,
+      styleCount: projection.styleCount,
+      customBlocks: projection.customBlocks,
+    });
+    for (const err of projection.errors) {
+      if (index.diagnostics.length < MAX_DIAGNOSTICS) {
+        index.diagnostics.push({
+          code: err.code,
+          severity: "error",
+          path: err.path,
+          line: err.line,
+          column: err.column,
+          width: err.width,
+          message: err.message.slice(0, 256),
+        });
+      }
+    }
+    for (const row of projection.uncertainty) {
+      if (index.anyUncertainty.length < MAX_DIAGNOSTICS) {
+        index.anyUncertainty.push(row);
+      }
+    }
+    if (projection.virtualPath && projection.virtualText !== null) {
+      vueVirtualFiles.set(projection.virtualPath, { text: projection.virtualText, originalPath: file.path, isShim: false });
+      vueVirtualFiles.set(projection.virtualHostPath, { text: projection.virtualText, originalPath: file.path, isShim: false });
+      inventorySet.set(projection.virtualPath, file.path);
+      inventorySet.set(projection.virtualHostPath, file.path);
+    }
+    if (projection.shimPath && projection.shimText !== null && !inventorySet.has(projection.shimPath)) {
+      vueVirtualFiles.set(projection.shimPath, { text: projection.shimText, originalPath: file.path, isShim: true });
+      vueVirtualFiles.set(projection.shimHostPath, { text: projection.shimText, originalPath: file.path, isShim: true });
+      inventorySet.set(projection.shimPath, file.path);
+      inventorySet.set(projection.shimHostPath, file.path);
+      vueShimFiles.add(projection.shimPath);
+      vueShimFiles.add(projection.shimHostPath);
+    }
+  }
+  const hasVue = vueRecords.length > 0;
+  if (hasVue) {
+    index.compiler = { ...index.compiler, vueSfcFrontend: VUE_SFC_FRONTEND };
+    index.vue = { frontend: VUE_SFC_FRONTEND, files: vueRecords };
+  }
   // Issue #116: the upstream Drizzle declaration closure is offered to
   // the program only under the verified-pin policy — every consumer
   // manifest that declares drizzle-orm must pin the exact supported
@@ -1747,11 +1852,20 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   const drizzleClosure = embeddedDrizzleDeclarations();
   const drizzleAttachment = resolveDrizzleAttachment(manifest, readBytes, drizzleClosure);
   const drizzleDepsMap = drizzleAttachment.attached ? drizzleClosure.files : null;
+  const effectiveLibMap = hasVue
+    ? new Map([...embeddedLibFiles(), [VUE_SFC_MACROS_LIB_NAME, VUE_SFC_MACROS_LIB_TEXT]])
+    : embeddedLibFiles();
   const { host, denied } = createRestrictedHost({
-    ts, inventorySet, readBytes, libMap: embeddedLibFiles(), depsMap: drizzleDepsMap,
+    ts,
+    inventorySet,
+    readBytes,
+    libMap: effectiveLibMap,
+    depsMap: drizzleDepsMap,
+    virtualFiles: hasVue ? vueVirtualFiles : null,
   });
   const context = {
     inventorySet,
+    vueShimFiles: hasVue ? vueShimFiles : null,
     program: null,
     exceeded: () => false,
   };
@@ -1772,22 +1886,29 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     skipLibCheck: false,
     allowJs: false,
+    ...(hasVue ? { allowArbitraryExtensions: true } : {}),
   };
   const drizzlePaths = drizzleAttachment.attached ? drizzleClosureMapping(drizzleClosure) : {};
   if (!drizzlePaths) throw new RequestRefusal("drizzle-closure", "the embedded drizzle closure misses a supported subpath");
   const plans = [];
   const configured = new Set();
-  function addPlan(configPath, fileNames, parsedOptions) {
-    const options = {...defaults, ...parsedOptions, noEmit: true, disableSourceOfProjectReferenceRedirect: true};
+  function addPlan(configPath, fileNames, parsedOptions, directory = null) {
+    const options = {
+      ...defaults,
+      ...parsedOptions,
+      ...(hasVue ? { allowArbitraryExtensions: true } : {}),
+      noEmit: true,
+      disableSourceOfProjectReferenceRedirect: true,
+    };
     if (drizzleAttachment.attached) options.paths = {...drizzlePaths, ...options.paths};
     const roots = new Set(fileNames);
     for (const root of roots) configured.add(root);
-    plans.push({configPath, roots, options});
+    plans.push({configPath, directory, roots, options});
   }
   for (const project of projects) {
     const parsed = ts.parseJsonConfigFileContent(project.raw, host, `/lekalo/project/${project.directory}`,
       undefined, `/lekalo/project/${project.configPath}`);
-    addPlan(project.configPath, parsed.fileNames, parsed.options);
+    addPlan(project.configPath, parsed.fileNames, parsed.options, project.directory);
     for (const diagnostic of parsed.errors) {
       if (index.diagnostics.length < MAX_DIAGNOSTICS) {
         index.diagnostics.push({
@@ -1800,11 +1921,50 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
       }
     }
   }
+  if (hasVue) {
+    // Attach each projected Vue virtual script file to the deepest matching
+    // configured TS project so it inherits that project's compilerOptions
+    // (`paths`, `strict`, `jsx`, etc.) while honoring readRoots/exclusions.
+    for (const [vuePath, projection] of vueProjections) {
+      if (!projection.virtualHostPath) continue;
+      let bestPlan = null;
+      for (const plan of plans) {
+        if (!plan.configPath) continue;
+        const dir = plan.directory;
+        const inDir = dir === "." || vuePath === dir || vuePath.startsWith(`${dir}/`);
+        if (!inDir) continue;
+        const planProject = projects.find((p) => p.configPath === plan.configPath);
+        if (Array.isArray(planProject?.raw?.files) && planProject.raw.files.length === 0 && !planProject.raw.include) {
+          continue;
+        }
+        if (bestPlan === null
+          || (dir === "." ? 0 : dir.length) > (bestPlan.directory === "." ? 0 : bestPlan.directory.length)) {
+          bestPlan = plan;
+        }
+      }
+      if (bestPlan) {
+        bestPlan.roots.add(projection.virtualHostPath);
+        configured.add(projection.virtualHostPath);
+      }
+    }
+  }
   const unconfigured = manifest.sourceFiles
     .filter(file => !isNodeModulesPath(file.path))
-    .map(file => `/lekalo/project/${file.path}`)
-    .filter(path => !configured.has(path));
+    .map(file => {
+      if (isVueFile(file.path)) {
+        return vueProjections.get(file.path)?.virtualHostPath ?? null;
+      }
+      return `/lekalo/project/${file.path}`;
+    })
+    .filter(path => path !== null && !configured.has(path));
   if (unconfigured.length || !plans.length) addPlan(null, unconfigured, {});
+  if (hasVue) {
+    for (const plan of plans) {
+      if ([...plan.roots].some((root) => vueVirtualFiles.has(root))) {
+        plan.roots.add(VUE_SFC_MACROS_LIB_PATH);
+      }
+    }
+  }
   programOptions = plans.length === 1 ? plans[0].options
     : plans.map(({configPath, options}) => ({configPath, options}));
   const active = plans.filter(plan => plan.roots.size).sort((a, b) =>
@@ -1822,6 +1982,7 @@ function runScanImpl({ profile, readView, permittedProjectRoot, limits, framewor
   // Module walk: every inventory source file gets symbols + exports.
   for (const sourceFile of program.getSourceFiles()) {
     if (sourceFile.isDeclarationFile && isEmbeddedLibBase(sourceFile.fileName)) continue;
+    if (isVueShimFile(sourceFile.fileName, context)) continue;
     const modulePath = normalizeModulePath(sourceFile.fileName, context);
     if (modulePath === null || isNodeModulesPath(modulePath)) continue;
     indexSourceFile({
@@ -2382,7 +2543,7 @@ function moduleSemanticAnchor(modulePath, index) {
     .join("_")
     .toLowerCase() || "project";
   const suffix = modulePath
-    .replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts)$/i, "")
+    .replace(/\.(ts|tsx|mts|cts|d\.ts|d\.mts|d\.cts|vue)$/i, "")
     .split("/")
     .map((part) => part.replace(/^@/, "").replaceAll("@", "_"))
     .filter((part) => part.length > 0)

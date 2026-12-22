@@ -340,6 +340,7 @@ async function buildArtifact() {
   writeFileSync(join(scratchRoot, "src", "kernel.mjs"), kernelSource);
   const scannerSource = readFileSync(scannerPath, "utf8").replace(stripShebang, "");
   writeFileSync(join(scratchRoot, "src", "scanner.mjs"), scannerSource);
+  writeFileSync(join(scratchRoot, "src", "vue-sfc.mjs"), readFileSync(join(adapterRoot, "src", "vue-sfc.mjs"), "utf8"));
   writeFileSync(join(scratchRoot, "src", "native-symbols.mjs"), readFileSync(join(adapterRoot, "src", "native-symbols.mjs"), "utf8"));
   writeFileSync(join(scratchRoot, "src", "workspace.mjs"), readFileSync(workspacePath, "utf8").replace(stripShebang, ""));
   writeFileSync(join(scratchRoot, "src", "native-plan.mjs"), readFileSync(nativePlanPath, "utf8").replace(stripShebang, ""));

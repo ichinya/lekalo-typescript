@@ -1,0 +1,16 @@
+{
+  "id": "standalone",
+  "mode": "observed",
+  "target": "node-typescript",
+  "readRoots": [
+    { "kind": "file", "path": "package.json" },
+    { "kind": "file", "path": "tsconfig.json" },
+    { "kind": "tree", "path": "src" }
+  ],
+  "exclusions": ["src/ignored/**"],
+  "provenance": {
+    "origin": "declared",
+    "revision": "public-vue-sfc-fixture",
+    "disposition": "public-fixture"
+  }
+}
