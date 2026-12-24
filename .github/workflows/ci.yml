@@ -89,3 +89,63 @@ jobs:
       - run: node scripts/external-tool.mjs --provision
       - run: node scripts/external-tool.mjs --build-services
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/expression-conformance@1d9cfe4439407fa7298c3739ecd8e5c20294e5d9
+
+  portable-frameworks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo-adapter-sdk
+          ref: e0f1b870f9e41044f1e66bc6e080aa08d176b168
+          path: .ci/portable/parser
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo-typescript-hono
+          ref: 36576dbde5bad8fc5f4e05d41eb8b8520754f20c
+          path: .ci/portable/hono
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo-typescript-zod
+          ref: 229fc7321a7290ef39d10ed23f9955fae9e1d591
+          path: .ci/portable/zod
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo-typescript-drizzle
+          ref: 9e10e2948dfc5ab1a6575cea8fe58f0cb2e44c88
+          path: .ci/portable/drizzle
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ichinya/lekalo
+          ref: aa36ac2a29ac4307f4190bed9f74dc66ed9a7e3e
+          path: .ci/portable/host
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build exact published host revision
+        run: cargo build --manifest-path .ci/portable/host/Cargo.toml --locked -p lekalo-cli --bin lekalo
+      - name: Provision process confinement
+        run: sudo apt-get update && sudo apt-get install --yes bubblewrap
+      - name: Load runner AppArmor profile
+        id: apparmor
+        run: bash .ci/portable/host/.github/ci/bwrap-apparmor.sh load
+      - name: Verify the Linux namespace backend
+        run: /usr/bin/bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc /bin/true
+      - name: Test manifest-only portable rule composition through CLI
+        env:
+          LEKALO_BIN: ${{ github.workspace }}/.ci/portable/host/target/debug/lekalo
+          LEKALO_PARSER_SDK: ${{ github.workspace }}/.ci/portable/parser
+          LEKALO_HONO_PACK: ${{ github.workspace }}/.ci/portable/hono
+          LEKALO_ZOD_PACK: ${{ github.workspace }}/.ci/portable/zod
+          LEKALO_DRIZZLE_PACK: ${{ github.workspace }}/.ci/portable/drizzle
+        run: node --test test/portable-framework-packs.mjs
+      - name: Restore runner AppArmor profile
+        if: always() && steps.apparmor.outcome == 'success'
+        run: bash .ci/portable/host/.github/ci/bwrap-apparmor.sh remove

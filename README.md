@@ -3,7 +3,7 @@
 Языковой адаптер [Lekalo](https://github.com/ichinya/lekalo) для TypeScript/JavaScript (Node): понимание исходников, типов и символов, observed-scan, bindings и native gates.
 
 - Протокол к ядру — `lekalo.target/v1` process/JSON protocol. Реализация и сборка находятся здесь; ядро использует внешний checkout по точному commit для интеграционных проверок.
-- Hono, Drizzle, Zod и PostgreSQL подключены как зависимости из отдельных репозиториев. Выбор произвольных провайдеров через конфигурацию и перенос на общий `lekalo/runtime/v1` остаются задачами [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
+- Hono, Drizzle, Zod и PostgreSQL подключены как зависимости из отдельных репозиториев. Это legacy compiler-backed adapter; отдельный `lekalo/runtime/v1` уже выбирает декларативные rules по конфигурации. Перенос всей семантики observed scan/generate и произвольных legacy провайдеров остаётся задачей [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
 - Общий план отделения — [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
 
 ## Исходники и самостоятельная сборка
@@ -17,7 +17,7 @@ node adapters/node-typescript/build.mjs --check
 node --test --test-concurrency=1 adapters/node-typescript/test/*.test.mjs
 ```
 
-Lifecycle scripts намеренно запрещены: зависимости устанавливаются только с `--ignore-scripts`. Сканирование использует закреплённый native compiler; версия языка, версия runtime-пакета и версия хостового Node различаются. Runtime snapshot удалён из ядра; его development lock закрепляет внешний checkout. Регистрация провайдеров пока задана сборкой runtime: независимый выбор provider/rules через конфиг ещё не реализован.
+Lifecycle scripts намеренно запрещены: зависимости устанавливаются только с `--ignore-scripts`. Сканирование использует закреплённый native compiler; версия языка, версия runtime-пакета и версия хостового Node различаются. Runtime snapshot удалён из ядра; его development lock закрепляет внешний checkout. В legacy compiler-backed bundle регистрация провайдеров задана сборкой; независимый выбор data-only rules относится к отдельному portable runtime ниже.
 
 GitHub Actions запускает [проверки пакета](.github/workflows/ci.yml) для pull request и изменений в `main`.
 
@@ -45,6 +45,42 @@ cargo install --locked --path crates/discovery --root /your/tools
 ## Portable runtime
 
 Select `gh/ichinya/lekalo-typescript` as a component runtime and run `lekalo runtime lock`. Node runs the pinned WebAssembly grammar. The `source.declarations/v1` result lists syntactic declarations with path, kind and name. Rule-specific `source.matches/v1` bindings under `lekalo-typescript.queries/v1` map each check ID to a Tree-sitter query. Syntax errors produce incomplete evidence. Grammar from tree-sitter-typescript 0.23.2 (see `runtime/LICENSE.grammar`).
+
+### Independent framework rules (portable check)
+
+The manifest-only runtime installs its pinned parser library, not the legacy
+compiler bundle or npm framework packages. Select data-only rules separately;
+no package code or scripts are executed. For the 1.3.9 integration fixture:
+
+```json
+{
+  "schema": "lekalo/runtime-config/v1",
+  "components": {
+    "app": {
+      "path": "src",
+      "runtime": "path:/absolute/path/to/lekalo-typescript",
+      "rules": [
+        "gh/ichinya/lekalo-typescript-hono#36576dbde5bad8fc5f4e05d41eb8b8520754f20c",
+        "gh/ichinya/lekalo-typescript-zod#229fc7321a7290ef39d10ed23f9955fae9e1d591",
+        "gh/ichinya/lekalo-typescript-drizzle#9e10e2948dfc5ab1a6575cea8fe58f0cb2e44c88"
+      ]
+    }
+  }
+}
+```
+
+Run `lekalo runtime lock`, review the pins and run `lekalo runtime check`.
+Use `rules: []` for a neutral component without framework checks (select a
+`source.declarations/v1` rule for declaration evidence), or
+select only the rules needed by the component. Each capability uses exactly one explicitly selected, compatible binding
+provider. Pure portable policy packs can consume that provider's facts; missing,
+malformed or conflicting providers produce partial evidence. The standard packs cover a bounded direct Hono router (`app.ts`,
+`index.ts`, `src/index.ts`), exported `z.object` calls and exported direct
+`pgTable` calls, not arbitrary dynamic factories, routing or schema semantics.
+A positive check is not full compiler-backed observed scan/generate parity.
+Legacy `lekalo.target/v1` and its build-time package selection are retained.
+The portable integration test stages only files declared in the four manifests;
+it checks neutral, individual and combined selection and rejects missing facts.
 
 Install the expression generator with `cargo install --locked --path crates/expressions`. Select `services.expressions/node.command: [lekalo-expressions-node]` in the project configuration, lock it, then run `lekalo expressions render FILE --target node`.
 
