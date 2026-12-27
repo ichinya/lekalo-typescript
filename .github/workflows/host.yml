@@ -147,6 +147,7 @@ jobs:
         run: |
           node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-tests.mjs
           NODE_PATH="$RUNNER_TEMP/lekalo-ajv-8.20.0/node_modules" node scripts/test-docs-examples.mjs --lane observed
+          NODE_PATH="$RUNNER_TEMP/lekalo-ajv-8.20.0/node_modules" node scripts/test-docs-examples.mjs --example contract-planner
       - name: Run the scenario unit suites (issue #47 review F-11)
         run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-units.mjs
       - name: Run the native gate contract gate (issue #48)
@@ -190,6 +191,11 @@ jobs:
         run: |
           cargo build --release --locked -p lekalo-cli --bin lekalo
           node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV,"LEKALO_BIN="+require("node:path").resolve("target/release/lekalo"+(process.platform==="win32"?".exe":""))+"\n")'
+      - name: Execute approved native plans through the release CLI
+        timeout-minutes: 30
+        env:
+          LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
+        run: node scripts/test-native-execution.mjs
       - name: Execute declared workspace tools through production verify (issue #156)
         timeout-minutes: 15
         env:
@@ -207,6 +213,40 @@ jobs:
           LEKALO_NODE_TOOLS_HOME: ${{ runner.temp }}/lekalo-declared-node-tools
           LEKALO_NATIVE_REPORTS_DIR: ${{ runner.temp }}/lekalo-mvp-acceptance
         run: node scripts/test-mvp-workflow.mjs
+      - name: Replay adoption on the synthetic Node project
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          node scripts/test-adoption-refactor.mjs
+          node scripts/test-adoption-hybrid.mjs
+          node scripts/test-adoption-tutorial.mjs
+      - name: Qualify TypeScript managed rendering and the ownership handoff
+        timeout-minutes: 20
+        env:
+          NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
+          LEKALO_BIN: ${{ env.LEKALO_DEBUG_BIN }}
+        run: |
+          set -euo pipefail
+          node scripts/test-managed-cli.mjs
+          node scripts/test-ownership-transitions.mjs
+      - name: Check the Framework Lift TypeScript reader and context harness
+        run: node --test scripts/research/test-framework-lift-workspace.mjs
+      - name: Provision the pinned Node MCP clients
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/lekalo-mcp-sdk" --ignore-scripts --no-audit --no-fund --no-save @modelcontextprotocol/sdk@1.32.1
+          npm install --prefix "$RUNNER_TEMP/lekalo-ai-factory" --ignore-scripts --no-audit --no-fund --no-save ai-factory@2.19.0
+      - name: Qualify the official MCP SDK and the installed AI Factory extension
+        timeout-minutes: 5
+        env:
+          NODE_PATH: ${{ runner.temp }}/lekalo-mcp-sdk/node_modules
+          LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
+          LEKALO_AI_FACTORY_DIR: ${{ runner.temp }}/lekalo-ai-factory/node_modules/ai-factory
+          LEKALO_MCP_BIN: ${{ env.LEKALO_DEBUG_BIN }}
+        run: |
+          set -euo pipefail
+          node scripts/test-mcp-host.mjs
+          node scripts/test-mcp-ai-factory.mjs
       - name: Run the adapter integration tests through Cargo
         run: |
           cargo test --locked -p lekalo-cli --test package_adoption
