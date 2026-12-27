@@ -10,9 +10,13 @@ import { ROOT, P0, text, safePath, sha, binary, fences } from "./lib/docs-mainte
 import { fixtureGit, fixtureGitEnv } from "./lib/fixture-git.mjs";
 
 const args = process.argv.slice(2);
-assert.ok(args.length === 0 || args.join(" ") === "--static" || (args.length === 2 && args[0] === "--lane" && ["observed","mysql"].includes(args[1])), "unknown docs gate arguments");
-const lane = args[1] ?? "portable";
+const laneArgument = args.length === 2 && args[0] === "--lane" && ["observed", "mysql"].includes(args[1]);
+const exampleArgument = args.length === 2 && args[0] === "--example";
+assert.ok(args.length === 0 || args.join(" ") === "--static" || laneArgument || exampleArgument, "unknown docs gate arguments");
 const registry = JSON.parse(text("tests/fixtures/docs/examples.json"));
+const selectedExample = exampleArgument ? registry.examples.find(row => row.id === args[1]) : null;
+if (exampleArgument) assert.ok(selectedExample, "unknown docs example");
+const lane = laneArgument ? args[1] : selectedExample?.lane ?? "portable";
 const CHECKS = new Set(["ir","validation","init","inspect","impact","context","contract-update","contract-coverage-missing","contract-check","contract-attach","native-tests","lock","generate-check","verify","trace-validate","trace-export","provider","authority","privacy","provenance","planner-chain","mysql-observed","laravel-vue","typescript","http","mysql"]);
 const exact = (object, fields) => assert.deepEqual(Object.keys(object).sort(), [...fields].sort(), "unknown/missing replay metadata field");
 function validateRegistry(value) {
@@ -329,7 +333,7 @@ function check(kind,output,cwd) {
 let commands=0, controls=7;
 const completed=[];
 try {
-  for(const row of registry.examples.filter(x=>x.lane===lane)) {
+  for(const row of selectedExample ? [selectedExample] : registry.examples.filter(x=>x.lane===lane)) {
     let cwd;
     if(row.fixture==="repository") cwd=repositoryCopy();
     else {

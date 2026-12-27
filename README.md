@@ -21,6 +21,34 @@ Lifecycle scripts намеренно запрещены: зависимости 
 
 GitHub Actions запускает [проверки пакета](.github/workflows/ci.yml) для pull request и изменений в `main`.
 
+## Инструменты Node и архивный скан TaskHub
+
+Каталог описывает уже установленный физический набор Vitest, TypeScript и Vite.
+Скрипт читает версии, размеры и хеши файлов. Rust-хост повторно проверяет
+каталог при планировании выполнения.
+
+```sh
+node scripts/create-node-tool-catalog.mjs /physical/tool-store/node_modules > native-tools.json
+```
+
+Исторический скан TaskHub закреплён в ядре. Для воспроизведения нужны bundle и
+контрольный JSON из ревизии ядра `96abbf9d`. Источники синтетического проекта
+скрипт берёт из `host-tests/tests/fixtures/pilot/taskhub`.
+
+```sh
+node scripts/gen-taskhub-scan.mjs --adapter /path/to/archived/adapter.mjs --check /path/to/taskhub.scan.v0_2_16.json
+```
+
+Без `--check` результат выводится в stdout. `--output` сохраняет результат в
+новый файл. Закреплённая версия сканера сохраняет исходные хеши и ревизию
+опубликованной записи.
+
+Проверки Node-проектов находятся в `host-tests/`. В [host CI](.github/workflows/host.yml)
+эта папка накладывается на закреплённый checkout ядра по `host-test-paths.json`.
+CI проверяет реальный SDK MCP, установку расширения AI Factory, adoption,
+managed и передачу владения. Выполнение native gates проверяется на Windows,
+а на Linux и macOS проверяется планирование.
+
 ## Распознавание проектов для `init --adopt`
 
 `crates/discovery` владеет языковыми правилами обнаружения, перенесёнными из
