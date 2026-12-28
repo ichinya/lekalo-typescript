@@ -30,7 +30,7 @@ Expected: exit 0; actual-package typecheck and one HTTP test pass, including 201
 
 **Experimental** contributor path, from the Lekalo repository root:
 
-Provision the pinned TypeScript package with `node scripts/external-tool.mjs --provision` before running the example from the host checkout.
+Provision the pinned TypeScript package with `cargo run --locked --manifest-path scripts/ci/Cargo.toml --bin lekalo-external-tool -- --provision` before running the example from the host checkout.
 
 ```sh docs-example=mysql-observed
 node tests/external/lekalo-typescript/host-tests/scripts/pilot-brownfield-ts.mjs --consumer tests/fixtures/pilot/brownfield-mysql --bind packages/api/src/routes/tasks.ts:submitTask:task.submit --disposition public-fixture

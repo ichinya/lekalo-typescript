@@ -3,12 +3,12 @@
 Языковой адаптер [Lekalo](https://github.com/ichinya/lekalo) для TypeScript/JavaScript (Node): понимание исходников, типов и символов, observed-scan, bindings и native gates.
 
 - Протокол к ядру — `lekalo.target/v1` process/JSON protocol. Реализация и сборка находятся здесь; ядро использует внешний checkout по точному commit для интеграционных проверок.
-- Hono, Drizzle, Zod и PostgreSQL подключены как зависимости из отдельных репозиториев. Это legacy compiler-backed adapter; отдельный `lekalo/runtime/v1` уже выбирает декларативные rules по конфигурации. Перенос всей семантики observed scan/generate и произвольных legacy провайдеров остаётся задачей [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
+- Hono, Drizzle и Zod подключены как зависимости из отдельных репозиториев. Это legacy compiler-backed adapter; отдельный `lekalo/runtime/v1` уже выбирает декларативные rules по конфигурации. Перенос всей семантики observed scan/generate и произвольных legacy провайдеров остаётся задачей [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
 - Общий план отделения — [ichinya/lekalo#241](https://github.com/ichinya/lekalo/issues/241).
 
 ## Исходники и самостоятельная сборка
 
-`adapters/node-typescript/` — runtime, compiler client, языковые генераторы и тесты. Реализации Hono, Drizzle, Zod и PostgreSQL принадлежат `lekalo-typescript-hono`, `lekalo-typescript-drizzle`, `lekalo-typescript-zod` и `lekalo-postgres`; `package-lock.json` закрепляет их Git-коммиты. Сборка включает зависимости в распространяемый runtime. Их тесты и framework fixtures находятся в репозиториях владельцев. `tests/fixtures/` и `docs/` содержат публичные данные для самостоятельных проверок; соседний checkout ядра не используется.
+`adapters/node-typescript/` — runtime, compiler client, языковые генераторы и тесты. Реализации Hono, Drizzle и Zod принадлежат `lekalo-typescript-hono`, `lekalo-typescript-drizzle` и `lekalo-typescript-zod`. Файл `package-lock.json` закрепляет их Git-коммиты. Пример дескриптора PostgreSQL находится в `adapters/node-typescript/test/postgres-extension.mjs`. Сборка включает зависимости в распространяемый runtime. Их тесты и framework fixtures находятся в репозиториях владельцев. `tests/fixtures/` и `docs/` содержат публичные данные для самостоятельных проверок; соседний checkout ядра не используется.
 
 ```sh
 npm ci --prefix adapters/node-typescript --ignore-scripts --no-audit --no-fund

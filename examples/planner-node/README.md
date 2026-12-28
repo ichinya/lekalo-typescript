@@ -5,7 +5,7 @@ Maintained Hono/Drizzle implementation of the [shared HTTP profile](../planner-s
 For a standalone copy, from the repository root:
 
 ```sh
-node scripts/materialize-reference-project.mjs node /absolute/new-planner-node
+cargo run --locked --manifest-path scripts/ci/Cargo.toml --bin materialize-reference-project -- node /absolute/new-planner-node
 ```
 
 The destination must not exist. It receives the shared canonical `lekalo/` model, source, dependency lock, schema/seed SQL and pinned reference revision. Run `npm ci --ignore-scripts --no-audit --no-fund` there. Apply `schema.sql` then `seed.sql` to an isolated PostgreSQL `lekalo_reference` database. Set `DATABASE_URL`, optionally `PORT` (default 8080), `HOST` (default loopback), and `REFERENCE_NOW`, then `npm start`. For deterministic comparison use `REFERENCE_NOW=2026-01-02T00:30:00Z`.

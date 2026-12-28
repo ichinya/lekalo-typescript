@@ -21,11 +21,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@1d9cfe4439407fa7298c3739ecd8e5c20294e5d9
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
         with:
-          host: aad157638c0575e1dcea0da0bd13dffe0f1835d2
+          host: 806db45f04470cc8069e4a63722e4d9869f60982
+          node: 'true'
+          fixture-support: 'true'
       - name: Provision pinned external integration packages
-        run: node scripts/external-tool.mjs --provision
+        run: |
+          lekalo-external-tool --provision
+          echo "LEKALO_TYPESCRIPT_ROOT=$(lekalo-external-tool lekalo-typescript)" >> "$GITHUB_ENV"
       - name: Use physical temporary paths for synthetic project fixtures
         run: |
           node --input-type=module <<'NODE'
@@ -46,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/external-tool.mjs --build-services
+          lekalo-external-tool --build-services
           cargo build --locked -p lekalo-cli --bins
           node -e 'const p=require("node:path"), fs=require("node:fs"), ext=process.platform==="win32"?".exe":""; for(const [k,n] of [["LEKALO_BIN","lekalo"],["LEKALO_DEBUG_BIN","lekalo"],["LEKALO_SDK_ORACLE","adapter-sdk-oracle"]]) fs.appendFileSync(process.env.GITHUB_ENV,k+"="+p.resolve("target/debug/"+n+ext)+"\n")'
       - name: Provision PHP 8.3 (issue #54, visible setup step, no project install)
@@ -105,15 +109,15 @@ jobs:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
         run: node scripts/test-ai-lint-adapter.mjs
       - name: Run the Node/TypeScript kernel suite (issue #43)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-kernel.mjs
+        run: (cd .ci/candidate && node scripts/test-node-typescript-kernel.mjs)
       - name: Run the adapter manifest contract gate (issue #32)
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
-        run: node scripts/test-adapter-manifest-contracts.mjs
+        run: cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin foundation-contract-gates -- adapter-manifest
       - name: Verify the shipped adapter manifest golden (issue #32, #54)
         run: node scripts/test-adapter-manifest-golden.mjs
       - name: Run the TypeScript scanner suite (issue #44)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-scanner.mjs
+        run: (cd .ci/candidate && node scripts/test-node-typescript-scanner.mjs)
       - name: Qualify the TypeScript 7 native runtime contract
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -125,10 +129,10 @@ jobs:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
         timeout-minutes: 10
         run: |
-          node scripts/gen-public-scan-protocol.mjs --check
+          cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin protocol-schema-tool -- public-scan --check
           node scripts/test-public-typescript-scan.mjs
           node scripts/test-public-vue-sfc-scan.mjs
-          node scripts/gen-native-symbols-protocol.mjs --check
+          cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin protocol-schema-tool -- native-symbols --check
           node scripts/test-public-typescript-roundtrip.mjs
       - name: Run the brownfield TypeScript pilot gate (issue #118)
         # The observed-mode pilot path end to end over the committed
@@ -138,24 +142,24 @@ jobs:
         timeout-minutes: 10
         run: node scripts/test-pilot-brownfield-ts.mjs
       - name: Run the native gate suite (issue #48)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-native-gates.mjs
+        run: (cd .ci/candidate && node scripts/test-node-native-gates.mjs)
       - name: Run the transport generator gate (issue #70)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-typescript-transport.mjs
+        run: (cd .ci/candidate && node scripts/test-node-typescript-transport.mjs)
       - name: Run the OpenAPI generator gate (issue #46)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-openapi.mjs
+        run: (cd .ci/candidate && node scripts/test-node-openapi.mjs)
       - name: Run the scenario-test compiler gate (issue #47)
         run: |
-          node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-tests.mjs
+          (cd .ci/candidate && node scripts/test-node-scenario-tests.mjs)
           NODE_PATH="$RUNNER_TEMP/lekalo-ajv-8.20.0/node_modules" node scripts/test-docs-examples.mjs --lane observed
           NODE_PATH="$RUNNER_TEMP/lekalo-ajv-8.20.0/node_modules" node scripts/test-docs-examples.mjs --example contract-planner
       - name: Run the scenario unit suites (issue #47 review F-11)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-scenario-units.mjs
+        run: (cd .ci/candidate && node scripts/test-node-scenario-units.mjs)
       - name: Run the native gate contract gate (issue #48)
         env:
           LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
         run: |
           set -euo pipefail
-          NODE_PATH="$LEKALO_AJV_NODE_PATH" node scripts/test-native-gate-contracts.mjs
+          cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin foundation-contract-gates -- native-gate-contracts
       - name: Run the applicable conformance battery against the kernel adapter (bare)
         run: '"$LEKALO_DEBUG_BIN" adapter test --profile default --report junit -- node tests/external/lekalo-typescript/adapters/node-typescript/adapter.mjs'
       - name: Run the conformance battery against the configured scanner adapter (issue #44)
@@ -177,7 +181,7 @@ jobs:
           # There is no repository-root dependency file to use as a cache key.
           cache: false
       - name: Run the client-SDK generator gate (issue #72)
-        run: node scripts/external-tool.mjs lekalo-typescript scripts/test-node-client-sdk.mjs
+        run: (cd .ci/candidate && node scripts/test-node-client-sdk.mjs)
       - name: Run the client-SDK runtime gate (issue #72)
         env:
           NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
@@ -204,8 +208,8 @@ jobs:
           LEKALO_NATIVE_REPORTS_DIR: ${{ runner.temp }}/lekalo-native-acceptance
         run: |
           set -euo pipefail
-          node scripts/gen-node-native-contracts.mjs --check
-          NODE_PATH="$LEKALO_AJV_NODE_PATH" node scripts/external-tool.mjs lekalo-typescript scripts/test-node-native-tools.mjs --provision
+          cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin protocol-schema-tool -- node-tool-contracts --check
+          (cd .ci/candidate && NODE_PATH="$LEKALO_AJV_NODE_PATH" node scripts/test-node-native-tools.mjs --provision)
       - name: "Qualify the clean MVP user workflow (issue #1)"
         timeout-minutes: 15
         env:
@@ -217,6 +221,7 @@ jobs:
         timeout-minutes: 20
         run: |
           set -euo pipefail
+          cargo build --locked --manifest-path tests/fixtures/target-protocol/fake-adapter/Cargo.toml --bin typescript-scan-adapter --target-dir target/test-fixtures
           node scripts/test-adoption-refactor.mjs
           node scripts/test-adoption-hybrid.mjs
           node scripts/test-adoption-tutorial.mjs
@@ -280,9 +285,11 @@ jobs:
           --health-cmd="mysqladmin ping --silent"
           --health-interval=10s --health-timeout=5s --health-retries=20
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@1d9cfe4439407fa7298c3739ecd8e5c20294e5d9
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
         with:
-          host: aad157638c0575e1dcea0da0bd13dffe0f1835d2
+          host: 806db45f04470cc8069e4a63722e4d9869f60982
+          node: 'true'
+          fixture-support: 'true'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
@@ -291,7 +298,9 @@ jobs:
           node-version: 24.x
           package-manager-cache: false
       - name: Provision the pinned integration fixtures
-        run: node scripts/external-tool.mjs --provision
+        run: |
+          lekalo-external-tool --provision
+          echo "LEKALO_TYPESCRIPT_ROOT=$(lekalo-external-tool lekalo-typescript)" >> "$GITHUB_ENV"
       - name: Build the locked CLI and provision the exact schema validator
         run: |
           set -euo pipefail

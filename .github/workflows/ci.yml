@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ichinya/lekalo
-          ref: aad157638c0575e1dcea0da0bd13dffe0f1835d2
+          ref: 806db45f04470cc8069e4a63722e4d9869f60982
           path: .ci/scan-host
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -90,27 +90,35 @@ jobs:
             --adapter .ci/taskhub-history/adapters/node-typescript/adapter.mjs \
             --check .ci/taskhub-history/tests/fixtures/pilot/taskhub-scans/taskhub.scan.v0_2_16.json
   contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - 806db45f04470cc8069e4a63722e4d9869f60982 # Native host
+          - aad157638c0575e1dcea0da0bd13dffe0f1835d2 # CLI 1.3.3 compatibility
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/package-contract@727243fd12b0eb52409ddb41d8bbbfa143098191
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/package-contract@7763f4e57da0ecb553bc9226d34394155cfff5bb
         with:
-          host: aad157638c0575e1dcea0da0bd13dffe0f1835d2
+          host: ${{ matrix.host }}
+          node: 'true'
 
   expression-parity:
     runs-on: ubuntu-latest
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@1d9cfe4439407fa7298c3739ecd8e5c20294e5d9
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
         with:
-          host: aad157638c0575e1dcea0da0bd13dffe0f1835d2
+          host: 806db45f04470cc8069e4a63722e4d9869f60982
+          node: 'true'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-expression-parity
           cache-on-failure: false
-      - run: node scripts/external-tool.mjs --provision
-      - run: node scripts/external-tool.mjs --build-services
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/expression-conformance@1d9cfe4439407fa7298c3739ecd8e5c20294e5d9
+      - run: lekalo-external-tool --provision
+      - run: lekalo-external-tool --build-services
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/expression-conformance@7763f4e57da0ecb553bc9226d34394155cfff5bb
 
   portable-frameworks:
     runs-on: ubuntu-latest
