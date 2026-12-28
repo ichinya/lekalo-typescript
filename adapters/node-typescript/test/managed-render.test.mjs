@@ -262,3 +262,26 @@ test('the full staged adapter reports its declared managed operations', t => {
   const operations = ['describe', 'validate', 'verify', 'generate'].filter(op => manifest.capabilities.operations.includes(op));
   assert.deepEqual(handle('managed.inspectAdapter', source(bytes, 'adapters/entry.mjs')), {operations, protocolVersion: true});
 });
+
+test('host replay cases match the packaged managed service', t => {
+  const cases = JSON.parse(readFileSync(new URL('../../../test/managed-host.json', import.meta.url), 'utf8'));
+  const {source, handle} = stagedService(t);
+  const seen = new Set();
+  for (const {operation, input, result} of cases) {
+    const key = JSON.stringify([operation, input]);
+    assert.ok(!seen.has(key), 'duplicate managed request');
+    seen.add(key);
+    if (input.sourceFile !== undefined) {
+      const fixture = input.path === 'adapters/managed.mjs'
+        ? readFileSync(new URL('../adapters/managed.mjs', expected))
+        : 'export function legacyHook(input) { return input; }\n';
+      assert.deepEqual({...input, ...source(fixture, input.path)}, input);
+    }
+    if (result === null) {
+      assert.throws(() => handle(operation, input), error => error.status === 2);
+    } else {
+      assert.deepEqual(handle(operation, input), result, operation);
+    }
+  }
+  assert.deepEqual(new Set(cases.map(row => row.operation)), new Set(['describe', ...invoke('describe', {}).operations]));
+});
