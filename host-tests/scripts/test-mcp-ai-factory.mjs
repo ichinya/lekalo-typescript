@@ -2,9 +2,8 @@
 // Install the committed extension through the real, pinned AI Factory CLI,
 // then use its rendered MCP config with the official client and real Lekalo.
 // No model inference, application execution, or user configuration writes.
-import './registry-union.mjs';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {copyFileSync,cpSync,existsSync,mkdtempSync,mkdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -13,6 +12,11 @@ import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const unionBase = process.env.LEKALO_UNION_BASE;
+execFileSync('cargo', [
+  'run', '--quiet', '--locked', '--manifest-path', 'scripts/ci/Cargo.toml',
+  '--bin', 'ci-registry-union', '--', ...(unionBase ? ['--base', unionBase] : []),
+], { cwd: root });
 const factory=process.env.LEKALO_AI_FACTORY_DIR;
 const executable=process.platform==='win32'?'lekalo.exe':'lekalo';
 const binary=process.env.LEKALO_MCP_BIN??join(root,'target/debug',executable);

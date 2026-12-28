@@ -10,14 +10,18 @@
 // A missing host is reported unavailable; CI treats exit 2 as a failure,
 // so a missing required host can never be relabeled accepted.
 
-import "./registry-union.mjs";
 import { createRequire } from "node:module";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const unionBase = process.env.LEKALO_UNION_BASE;
+execFileSync("cargo", [
+  "run", "--quiet", "--locked", "--manifest-path", "scripts/ci/Cargo.toml",
+  "--bin", "ci-registry-union", "--", ...(unionBase ? ["--base", unionBase] : []),
+], { cwd: root });
 const fail = (reason, detail) => {
   process.stderr.write(`mcp-host ${reason}: ${JSON.stringify(detail ?? "")}\n`);
   process.exit(1);

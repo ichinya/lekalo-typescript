@@ -49,6 +49,18 @@ CI проверяет реальный SDK MCP, установку расшир�
 managed и передачу владения. Выполнение native gates проверяется на Windows,
 а на Linux и macOS проверяется планирование.
 
+Для локального повтора в подготовленном checkout ядра сохраните переменную
+`LEKALO_EXTERNAL_TOOLS` из шага подготовки SDK. Она связывает пакет
+`lekalo-typescript` с проверяемой ревизией. Следующие команды добавляют
+её рендерер `managed/node-typescript` к нативным сервисам хоста.
+
+```sh
+LEKALO_SERVICES="$(lekalo-external-tool --service-environment --with-packages)"
+export LEKALO_SERVICES
+node scripts/test-managed-cli.mjs
+node scripts/test-ownership-transitions.mjs
+```
+
 ## Распознавание проектов для `init --adopt`
 
 `crates/discovery` владеет языковыми правилами обнаружения, перенесёнными из

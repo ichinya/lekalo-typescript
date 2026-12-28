@@ -226,12 +226,14 @@ jobs:
           node scripts/test-adoption-hybrid.mjs
           node scripts/test-adoption-tutorial.mjs
       - name: Qualify TypeScript managed rendering and the ownership handoff
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
           LEKALO_BIN: ${{ env.LEKALO_DEBUG_BIN }}
         run: |
           set -euo pipefail
+          LEKALO_SERVICES="$(lekalo-external-tool --service-environment --with-packages)"
+          export LEKALO_SERVICES
           node scripts/test-managed-cli.mjs
           node scripts/test-ownership-transitions.mjs
       - name: Check the Framework Lift TypeScript reader and context harness
