@@ -7,7 +7,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, readFileSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -186,6 +187,40 @@ test("the production pipeline reproduces the committed golden plan byte-exact", 
   expected.tool_catalog_digest = computeToolCatalogDigest(expected.tools);
   expected.plan_digest = planDigest(expected);
   assert.deepEqual(plan, expected, "the golden must be the production pipeline output modulo host platform");
+});
+
+test("the three approved gates write a staged marker and reject a changed source", () => {
+  const temp = mkdtempSync(join(realpathSync(tmpdir()), "lekalo-native-gates-"));
+  const env = process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {};
+  try {
+    for (const [member, source, mode] of [
+      ["api", "server.ts", "typecheck"],
+      ["cli", "main.ts", "test"],
+      ["planner", "plan.ts", "test"],
+    ]) {
+      const cwd = join(temp, member);
+      cpSync(join(project, "packages", member), cwd, { recursive: true });
+      const run = () => spawnSync(process.execPath, ["gates/verify.mjs", "--mode", mode],
+        { cwd, env, encoding: "utf8", timeout: 10000 });
+      const accepted = run();
+      assert.ifError(accepted.error);
+      assert.equal(accepted.status, 0, accepted.stderr);
+      assert.equal(accepted.stderr, "");
+      assert.equal(accepted.stdout, `fixture gate ok: ${mode}\n`);
+      const marker = join(cwd, "gates/gate-markers.txt");
+      const expected = `${mode}:@fixture/${member}\n`;
+      assert.equal(readFileSync(marker, "utf8"), expected);
+      writeFileSync(join(cwd, "src", source), "wrong source");
+      const refused = run();
+      assert.ifError(refused.error);
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.equal(refused.stdout, "");
+      assert.equal(refused.stderr, `fixture gate: ${member} source is not the expected synthetic content\n`);
+      assert.equal(readFileSync(marker, "utf8"), expected);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test("physical wildcard membership finds arbitrary names, prunes exclusions and refuses links", () => {
