@@ -58,7 +58,6 @@
   "tests/fixtures/contracted/planner-slice/src",
   "tests/fixtures/docs/contracted-module/src",
   "tests/fixtures/docs/contracted-module/test",
-  "tests/fixtures/docs/examples.json",
   "tests/fixtures/managed/planner/adapters/managed.mjs",
   "tests/fixtures/managed/planner/expected",
   "tests/fixtures/native-execution/project/src/gate.mjs",

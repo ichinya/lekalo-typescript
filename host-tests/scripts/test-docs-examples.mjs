@@ -33,7 +33,7 @@ function validateRegistry(value) {
   for (const row of value.examples) {
     exact(row,["id","document","fixture","lane","write","commands"]);
     assert.ok(P0.includes(row.document),"unknown example page");
-    assert.ok(["portable","planner","mysql","observed"].includes(row.lane),"unknown lane");
+    assert.ok(["portable","planner","mysql","observed","typescript"].includes(row.lane),"unknown lane");
     assert.equal(typeof row.write,"boolean");
     if(!["empty","repository"].includes(row.fixture)) assert.ok(statSync(safePath(row.fixture)).isDirectory(),"missing fixture");
     assert.ok(Array.isArray(row.commands) && row.commands.length > 0);
@@ -42,7 +42,8 @@ function validateRegistry(value) {
       assert.ok([0,1].includes(command.exit));
       assert.equal(command.stream,command.exit===0?"stdout":"stderr");
       assert.ok(CHECKS.has(command.check),"unknown semantic check");
-      assert.match(command.line,/^(lekalo|node) [a-zA-Z0-9_./ :=\-]+$/,"argv must be literal tokens; no shell/interpolation");
+      if (command.line.startsWith("cargo ")) assert.equal(row.lane, "portable");
+      assert.match(command.line,/^(lekalo|node|cargo) [a-zA-Z0-9_./ :=\-]+$/,"argv must be literal tokens; no shell/interpolation");
     }
   }
 }
@@ -121,6 +122,15 @@ if(args[0] === "--static") {
 }
 
 // A missing built binary or exact schema validator is a refusal, never a skip.
+if (lane === "portable") {
+  // The host owns the portable examples, including its Cargo commands.
+  const result = spawnSync("cargo", [
+    "run", "--quiet", "--locked", "--manifest-path", "scripts/contracts/Cargo.toml",
+    "--bin", "docs-maintenance", "--", "examples", "--lane", "portable",
+  ], {cwd: ROOT, stdio: "inherit", timeout: 900000});
+  assert.ifError(result.error);
+  process.exit(result.status ?? 1);
+}
 const bin = binary();
 const require = createRequire(import.meta.url);
 assert.equal(require("ajv/package.json").version,"8.20.0","provision exact Ajv 8.20.0 via NODE_PATH");
