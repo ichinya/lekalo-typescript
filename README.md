@@ -21,6 +21,21 @@ Lifecycle scripts намеренно запрещены: зависимости 
 
 GitHub Actions запускает [проверки пакета](.github/workflows/ci.yml) для pull request и изменений в `main`.
 
+## Проверка AI lint
+
+В подготовленной копии хоста с собранным CLI и закреплённым компилятором
+запустите проверку коллектора. Node.js исполняет адаптер, а Rust проверяет
+протокол и сравнивает результаты с эталоном.
+
+```sh
+cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin protocol-schema-tool -- ai-lint-adapter node-typescript node --check
+```
+
+Проверка включает имя файла `src/Service.ts` с сохранением регистра,
+подтверждение привязок и ограничение в 32 позиции. Для обновления
+эталона используйте `--write-goldens` вместо `--check` и проверьте
+изменения перед переносом в пакет.
+
 ## Инструменты Node и архивный скан TaskHub
 
 Каталог описывает уже установленный физический набор Vitest, TypeScript и Vite.

@@ -1,0 +1,13 @@
+{
+  "nativeNames": [
+    "Task",
+    "focus",
+    "edit"
+  ],
+  "registration": "bus.on('saved',",
+  "overflow": "function case32(",
+  "compiler": "typescript/7.0.2",
+  "observedVersion": "0.4.0",
+  "invalidDiagnostic": "invalid",
+  "retainedRecords": 32
+}

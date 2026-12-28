@@ -21,9 +21,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@41b8b1ec1e3cd2655ac744dcaa1cfeeb75f915a2
         with:
-          host: 806db45f04470cc8069e4a63722e4d9869f60982
+          host: 37db906eaa873f0b2763eb867bdb33afb73502d4
           node: 'true'
           fixture-support: 'true'
       - name: Provision pinned external integration packages
@@ -79,10 +79,10 @@ jobs:
       - name: Load the CI-only AppArmor launcher prerequisite
         if: runner.os == 'Linux'
         id: apparmor
-        timeout-minutes: 1
+        timeout-minutes: 5
         run: |
           set -euo pipefail
-          bash .github/ci/bwrap-apparmor.sh load
+          cargo run --manifest-path scripts/ci/Cargo.toml --locked --bin ci-apparmor -- load
       - name: Verify the Linux namespace backend before adapter probes
         if: runner.os == 'Linux'
         run: /usr/bin/bwrap --unshare-all --ro-bind / / --dev /dev --proc /proc /bin/true
@@ -105,9 +105,7 @@ jobs:
         run: |
           cargo build --locked -p lekalo-core --example typescript-native-contract
       - name: Check the candidate lint collector against the host evidence contract
-        env:
-          LEKALO_AJV_NODE_PATH: ${{ runner.temp }}/lekalo-ajv-8.20.0/node_modules
-        run: node scripts/test-ai-lint-adapter.mjs
+        run: cargo run --locked --manifest-path scripts/contracts/Cargo.toml --bin protocol-schema-tool -- ai-lint-adapter node-typescript node --check
       - name: Run the Node/TypeScript kernel suite (issue #43)
         run: (cd .ci/candidate && node scripts/test-node-typescript-kernel.mjs)
       - name: Run the adapter manifest contract gate (issue #32)
@@ -263,7 +261,7 @@ jobs:
         timeout-minutes: 1
         run: |
           set -euo pipefail
-          bash .github/ci/bwrap-apparmor.sh remove
+          cargo run --manifest-path scripts/ci/Cargo.toml --locked --bin ci-apparmor -- remove
           test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
           if sudo grep -Eq '^lekalo-ci-bwrap(-child)? ' /sys/kernel/security/apparmor/profiles; then
             exit 1
@@ -287,7 +285,7 @@ jobs:
           --health-cmd="mysqladmin ping --silent"
           --health-interval=10s --health-timeout=5s --health-retries=20
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@41b8b1ec1e3cd2655ac744dcaa1cfeeb75f915a2
         with:
           host: 806db45f04470cc8069e4a63722e4d9869f60982
           node: 'true'
