@@ -55,18 +55,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/setup-node@v7
         with:
-          toolchain: 1.89.0
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            crates/discovery -> crates/discovery/target
-            crates/expressions -> crates/expressions/target
-          shared-key: ci-discovery
-          cache-on-failure: false
-      - run: cargo test --locked --manifest-path crates/discovery/Cargo.toml
-      - run: cargo test --locked --manifest-path crates/expressions/Cargo.toml
+          node-version: 24.x
+          package-manager-cache: false
+      - run: node --test test/services.test.mts
   historical-taskhub-scan:
     runs-on: ubuntu-latest
     steps:

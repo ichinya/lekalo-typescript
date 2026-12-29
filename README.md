@@ -106,34 +106,25 @@ node scripts/test-ownership-transitions.mjs
 
 ## Распознавание проектов для `init --adopt`
 
-`crates/discovery` владеет языковыми правилами обнаружения, перенесёнными из
-`lekalo-core/src/init/detect.rs`. Эта небольшая Rust-библиотека принимает
-байты/значения; обход каталогов, no-follow чтение, проверка путей и ограничения
-остаются в хосте. Команды build/test являются предложениями и не исполняются.
+Сервис для Node.js 22.18+ или 24 обрабатывает данные `lekalo/runtime/v1`.
+Хост обходит каталоги и передаёт сведения о манифестах. Сервис не читает
+проект и не запускает обнаруженные команды сборки и тестирования.
 
-```sh
-cargo test --locked --manifest-path crates/discovery/Cargo.toml
-```
-
-Ядро вызывает самостоятельный процесс `lekalo-typescript-discovery` по `lekalo/runtime/v1`; копий и Cargo-зависимости на этот пакет в ядре нет. Формат существующего adoption receipt сохраняется.
-
-## Установка discovery-сервиса
-
-```sh
-cargo install --locked --path crates/discovery --root /your/tools
-```
-
-Добавьте `/your/tools/bin` в `PATH`. В `lekalo.yaml` используйте блочный YAML. Если раздел `services` уже есть, добавьте в него `discovery/typescript`.
+Для проверки выполните `node --test test/services.test.mts`. Скопируйте
+`services/lekalo-typescript-discovery.mts` в каталог `tools/` проекта
+и укажите в `lekalo.yaml` следующую команду.
 
 ```yaml
 schema: lekalo/runtime-config/v1
 services:
   discovery/typescript:
     command:
-      - lekalo-typescript-discovery
+      - node
+      - tools/lekalo-typescript-discovery.mts
 ```
 
-Выполните `lekalo runtime lock` и `lekalo runtime check`. Сервис поддерживает `describe`, `discovery.describe` и `discovery.inspect`. Он получает входные файлы как данные и не читает проект. [Контракт сервиса](https://github.com/ichinya/lekalo/blob/main/docs/external-services.md). Сборка сервиса использует `debug=0`, `incremental=false`.
+Выполните `lekalo runtime lock` и `lekalo runtime check`.
+[Контракт сервиса](https://github.com/ichinya/lekalo/blob/main/docs/external-services.md).
 
 ## Portable runtime
 
@@ -175,14 +166,15 @@ Legacy `lekalo.target/v1` and its build-time package selection are retained.
 The portable integration test stages only files declared in the four manifests;
 it checks neutral, individual and combined selection and rejects missing facts.
 
-Install the expression generator with `cargo install --locked --path crates/expressions`. Add `expressions/node` to the `services` section of `lekalo.yaml`. A minimal configuration looks like this.
+Copy `services/lekalo-expressions-node.mts` into the project’s `tools/` directory. Use Node.js 22.18+ or 24. Add `expressions/node` to the `services` section of `lekalo.yaml`. A minimal configuration looks like this.
 
 ```yaml
 schema: lekalo/runtime-config/v1
 services:
   expressions/node:
     command:
-      - lekalo-expressions-node
+      - node
+      - tools/lekalo-expressions-node.mts
 ```
 
 Run `lekalo runtime lock` and `lekalo runtime check`, then run `lekalo expressions render FILE --target node`.
