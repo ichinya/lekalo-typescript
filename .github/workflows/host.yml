@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@41b8b1ec1e3cd2655ac744dcaa1cfeeb75f915a2
         with:
-          host: 37db906eaa873f0b2763eb867bdb33afb73502d4
+          host: 47de4ade72534b84047b60029e5d9b38a64ea4f6
           node: 'true'
           fixture-support: 'true'
       - name: Provision pinned external integration packages
@@ -145,6 +145,8 @@ jobs:
         run: (cd .ci/candidate && node scripts/test-node-typescript-transport.mjs)
       - name: Run the OpenAPI generator gate (issue #46)
         run: (cd .ci/candidate && node scripts/test-node-openapi.mjs)
+      - name: Replay the observed planner baseline against the staged host
+        run: node tests/external/lekalo-typescript/scripts/test-observed-baseline.mjs
       - name: Run the scenario-test compiler gate (issue #47)
         run: |
           (cd .ci/candidate && node scripts/test-node-scenario-tests.mjs)
