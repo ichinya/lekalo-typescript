@@ -72,6 +72,18 @@ node scripts/gen-taskhub-scan.mjs --adapter /path/to/archived/adapter.mjs --chec
 новый файл. Закреплённая версия сканера сохраняет исходные хеши и ревизию
 опубликованной записи.
 
+В подготовленном хосте Laravel и Vue команда
+`node tests/external/lekalo-typescript/scripts/test-planner-ui.mjs` проверяет
+проекцию экрана, шаблон Vue, клиент TypeScript и сборку Go. Проверка
+использует временную копию экрана. Зависимости через `NODE_PATH` задаёт
+[процесс сборки Laravel](https://github.com/ichinya/lekalo-php-laravel/blob/main/.github/workflows/host.yml).
+
+Для сравнения с Laratesto команда `run-planner-scenarios.mjs` возвращает
+JSON с отчётами `node:test` до и после имитации потери события.
+Для HTTP-проверок `reference-node-probe.mjs` запускает тест смены даты
+и отдельный сервер с изменённой записью фокуса. Обе команды вызывает PHP
+из корня подготовленного хоста.
+
 Проверки Node-проектов находятся в `host-tests/`. В [host CI](.github/workflows/host.yml)
 эта папка накладывается на закреплённый checkout ядра по `host-test-paths.json`.
 CI проверяет реальный SDK MCP, установку расширения AI Factory, adoption,
