@@ -100,9 +100,9 @@ jobs:
   expression-parity:
     runs-on: ubuntu-latest
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@7763f4e57da0ecb553bc9226d34394155cfff5bb
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@daf457f27067db6de2c42ddac751154949c8a592
         with:
-          host: 806db45f04470cc8069e4a63722e4d9869f60982
+          host: 4995f96456428113a45c718db95c683b30f19dd0
           node: 'true'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -111,7 +111,7 @@ jobs:
           cache-on-failure: false
       - run: lekalo-external-tool --provision
       - run: lekalo-external-tool --build-services
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/expression-conformance@7763f4e57da0ecb553bc9226d34394155cfff5bb
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/expression-conformance@daf457f27067db6de2c42ddac751154949c8a592
 
   portable-frameworks:
     runs-on: ubuntu-latest
