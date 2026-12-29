@@ -123,7 +123,17 @@ cargo test --locked --manifest-path crates/discovery/Cargo.toml
 cargo install --locked --path crates/discovery --root /your/tools
 ```
 
-Добавьте `/your/tools/bin` в PATH, укажите `services.discovery/typescript: {command: [lekalo-typescript-discovery]}` в `lekalo.yaml` и выполните `lekalo runtime lock`. Операции: `describe`, `discovery.describe`, `discovery.inspect`; входные файлы передаются как данные, процесс не читает проект. [Контракт сервиса](https://github.com/ichinya/lekalo/blob/feat/external-services-241/docs/external-services.md). Сборка сервиса использует `debug=0`, `incremental=false`.
+Добавьте `/your/tools/bin` в `PATH`. В `lekalo.yaml` используйте блочный YAML. Если раздел `services` уже есть, добавьте в него `discovery/typescript`.
+
+```yaml
+schema: lekalo/runtime-config/v1
+services:
+  discovery/typescript:
+    command:
+      - lekalo-typescript-discovery
+```
+
+Выполните `lekalo runtime lock` и `lekalo runtime check`. Сервис поддерживает `describe`, `discovery.describe` и `discovery.inspect`. Он получает входные файлы как данные и не читает проект. [Контракт сервиса](https://github.com/ichinya/lekalo/blob/main/docs/external-services.md). Сборка сервиса использует `debug=0`, `incremental=false`.
 
 ## Portable runtime
 
@@ -165,7 +175,17 @@ Legacy `lekalo.target/v1` and its build-time package selection are retained.
 The portable integration test stages only files declared in the four manifests;
 it checks neutral, individual and combined selection and rejects missing facts.
 
-Install the expression generator with `cargo install --locked --path crates/expressions`. Select `services.expressions/node.command: [lekalo-expressions-node]` in the project configuration, lock it, then run `lekalo expressions render FILE --target node`.
+Install the expression generator with `cargo install --locked --path crates/expressions`. Add `expressions/node` to the `services` section of `lekalo.yaml`. A minimal configuration looks like this.
+
+```yaml
+schema: lekalo/runtime-config/v1
+services:
+  expressions/node:
+    command:
+      - lekalo-expressions-node
+```
+
+Run `lekalo runtime lock` and `lekalo runtime check`, then run `lekalo expressions render FILE --target node`.
 
 ### Managed planner renderer
 
