@@ -16,7 +16,9 @@ assert.ok(args.length === 0 || args.join(" ") === "--static" || laneArgument || 
 const registry = JSON.parse(text("tests/fixtures/docs/examples.json"));
 const selectedExample = exampleArgument ? registry.examples.find(row => row.id === args[1]) : null;
 if (exampleArgument) assert.ok(selectedExample, "unknown docs example");
+assert.notEqual(selectedExample?.lane, "planner", "run the planner example in the Laravel host suite");
 const lane = laneArgument ? args[1] : selectedExample?.lane ?? "portable";
+const LARAVEL_PILOT = "php scripts/test-pilot-laravel-vue.php";
 const CHECKS = new Set(["ir","validation","init","inspect","impact","context","contract-update","contract-coverage-missing","contract-check","contract-attach","native-tests","lock","generate-check","verify","trace-validate","trace-export","provider","authority","privacy","provenance","planner-chain","mysql-observed","laravel-vue","typescript","http","mysql"]);
 const exact = (object, fields) => assert.deepEqual(Object.keys(object).sort(), [...fields].sort(), "unknown/missing replay metadata field");
 function validateRegistry(value) {
@@ -42,6 +44,16 @@ function validateRegistry(value) {
       assert.ok([0,1].includes(command.exit));
       assert.equal(command.stream,command.exit===0?"stdout":"stderr");
       assert.ok(CHECKS.has(command.check),"unknown semantic check");
+      if (command.line === LARAVEL_PILOT) {
+        assert.equal(row.id, "laravel-vue-native");
+        assert.equal(row.lane, "planner");
+        assert.equal(row.fixture, "repository");
+        assert.equal(row.write, false);
+        assert.equal(row.commands.length, 1);
+        assert.equal(command.check, "laravel-vue");
+        assert.equal(command.exit, 0);
+        continue;
+      }
       if (command.line.startsWith("cargo ")) assert.equal(row.lane, "portable");
       assert.match(command.line,/^(lekalo|node|cargo) [a-zA-Z0-9_./ :=\-]+$/,"argv must be literal tokens; no shell/interpolation");
     }
@@ -55,7 +67,7 @@ function validateBlocks(value, read = readTutorial) {
   for(const document of P0) {
     for(const block of fences(read(document).replaceAll("\r\n","\n"))) {
       if(["text illustrative","mermaid diagram"].includes(block.info)) {
-        if(block.info === "text illustrative") assert.ok(!/^(?:lekalo|node|npm|cargo) /m.test(block.body),"runnable command cannot be illustrative");
+        if(block.info === "text illustrative") assert.ok(!/^(?:lekalo|node|npm|cargo|php) /m.test(block.body),"runnable command cannot be illustrative");
         continue;
       }
       const match = /^sh docs-(example|setup)=([a-z0-9-]+)$/.exec(block.info);
