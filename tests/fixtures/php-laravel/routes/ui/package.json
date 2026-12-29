@@ -1,0 +1,13 @@
+{
+  "name": "lekalo-planner-screen-fixture",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Planner screen over the generated client. CI provisions the Vue compiler and type checker through NODE_PATH.",
+  "devDependencies": {
+    "@vue/compiler-sfc": "3.4.38",
+    "typescript": "5.9.3",
+    "vue": "3.4.38",
+    "vue-tsc": "3.1.8"
+  }
+}

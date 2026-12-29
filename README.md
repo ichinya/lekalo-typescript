@@ -72,6 +72,8 @@ node scripts/gen-taskhub-scan.mjs --adapter /path/to/archived/adapter.mjs --chec
 новый файл. Закреплённая версия сканера сохраняет исходные хеши и ревизию
 опубликованной записи.
 
+Экран Vue и клиент TypeScript хранятся в `tests/fixtures/php-laravel/routes/ui/`.
+При подготовке тестов ядро добавляет в `ui/generated/` клиент из `lekalo-go`.
 В подготовленном хосте Laravel и Vue команда
 `node tests/external/lekalo-typescript/scripts/test-planner-ui.mjs` проверяет
 проекцию экрана, шаблон Vue, клиент TypeScript и сборку Go. Проверка
