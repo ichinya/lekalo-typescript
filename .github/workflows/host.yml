@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@daf457f27067db6de2c42ddac751154949c8a592
         with:
-          host: a12baf1e52454f15fe3b0b50b73fc04765ec941e
+          host: 9857dfaa1b2e5b702c871225dca695deadb99ee0
           node: 'true'
           fixture-support: 'true'
       - name: Provision pinned external integration packages
@@ -254,6 +254,17 @@ jobs:
           set -euo pipefail
           node scripts/test-mcp-host.mjs
           node scripts/test-mcp-ai-factory.mjs
+      - uses: actions/setup-python@v6
+        if: runner.os != 'Linux'
+        with:
+          python-version: '3.13'
+      - name: Add isolated Python discovery for the mixed workspace test
+        if: runner.os != 'Linux'
+        run: |
+          set -euo pipefail
+          owner="$(lekalo-external-tool lekalo-python)"
+          python -I "$owner/scripts/portable.py" --out "$RUNNER_TEMP/lekalo-cpython"
+          python -I "$owner/testing/host_environment.py" --add-discovery
       - name: Run the adapter integration tests through Cargo
         run: |
           cargo test --locked -p lekalo-cli --test package_adoption
