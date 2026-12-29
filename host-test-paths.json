@@ -1,8 +1,4 @@
 [
-  "crates/lekalo-cli/tests/package_adoption.rs",
-  "crates/lekalo-core/examples/typescript-native-contract.rs",
-  "crates/lekalo-core/tests/node_typescript_kernel.rs",
-  "crates/lekalo-core/tests/node_typescript_scanner.rs",
   "scripts/lib/ownership-example.mjs",
   "scripts/materialize-ownership-example.mjs",
   "scripts/pilot-brownfield-ts.mjs",
