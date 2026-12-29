@@ -88,6 +88,8 @@ JSON с отчётами `node:test` до и после имитации пот�
 
 Проверки Node-проектов находятся в `host-tests/`. В [host CI](.github/workflows/host.yml)
 эта папка накладывается на закреплённый checkout ядра по `host-test-paths.json`.
+Тест `scripts/test-docs-examples.mjs` сам разбирает примеры Markdown
+и создаёт изолированный индекс Git для временной копии проекта.
 CI проверяет реальный SDK MCP, установку расширения AI Factory, adoption,
 managed и передачу владения. Выполнение native gates проверяется на Windows,
 а на Linux и macOS проверяется планирование.

@@ -21,11 +21,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@daf457f27067db6de2c42ddac751154949c8a592
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@a8696de4a97ceadc71fc91133f07f40ca831cc86
         with:
           host: 9857dfaa1b2e5b702c871225dca695deadb99ee0
           node: 'true'
-          fixture-support: 'true'
       - name: Provision pinned external integration packages
         run: |
           lekalo-external-tool --provision
@@ -298,11 +297,10 @@ jobs:
           --health-cmd="mysqladmin ping --silent"
           --health-interval=10s --health-timeout=5s --health-retries=20
     steps:
-      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@41b8b1ec1e3cd2655ac744dcaa1cfeeb75f915a2
+      - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@a8696de4a97ceadc71fc91133f07f40ca831cc86
         with:
           host: 806db45f04470cc8069e4a63722e4d9869f60982
           node: 'true'
-          fixture-support: 'true'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'

@@ -1,13 +1,67 @@
 #!/usr/bin/env node
 // Issue #105: displayed P0 argv replay, not a shell or documentation generator.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { ROOT, P0, text, safePath, sha, binary, fences } from "./lib/docs-maintenance.mjs";
-import { fixtureGit, fixtureGitEnv } from "./lib/fixture-git.mjs";
+
+// The SDK stages this script under scripts/ in the selected host checkout.
+const ROOT = resolve(import.meta.dirname, "..");
+const P0 = ["README.md", ...[
+  "architecture", "authority", "model", "project-layout", "target-protocol",
+  "diagnostics", "adoption", "security", "integrations", "tutorial-greenfield-planner",
+  "tutorial-brownfield-typescript", "roadmap",
+].map(name => `docs/${name}.md`)];
+const sha = bytes => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const text = path => readFileSync(safePath(path), "utf8");
+
+function safePath(path) {
+  assert.equal(typeof path, "string");
+  assert.ok(path && !isAbsolute(path) && !path.includes("\\") &&
+    path.split("/").every(part => part && part !== "." && part !== ".."),
+    `unsafe documentation path: ${path}`);
+  const result = resolve(ROOT, path);
+  assert.ok(result.startsWith(ROOT + sep), "path escapes root");
+  return result;
+}
+
+function fences(value) {
+  return [...value.matchAll(/^```([^\n]*)\n([\s\S]*?)^```\s*$/gm)]
+    .map(match => ({info: match[1].trim(), body: match[2].trimEnd()}));
+}
+
+function binary() {
+  const path = process.env.LEKALO_BIN ?? join(ROOT, "target", "debug",
+    process.platform === "win32" ? "lekalo.exe" : "lekalo");
+  assert.ok(existsSync(path), "binary-missing: cargo build -p lekalo-cli --locked");
+  return path;
+}
+
+// Keep real Git filters, but isolate disposable repositories from a caller's index.
+function fixtureGitEnv(source = process.env) {
+  const locations = new Set([
+    "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  ]);
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !locations.has(key.toUpperCase())));
+}
+
+function fixtureGit(cwd, argv, stage, env, timeout) {
+  const result = spawnSync("git", argv, {
+    cwd, env: fixtureGitEnv(env), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+    timeout, killSignal: "SIGKILL", maxBuffer: 32 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) {
+    console.error(JSON.stringify({
+      gate: "fixture-git", stage, exit: result.status, signal: result.signal,
+      code: result.error?.code ?? null,
+    }));
+    throw new Error(`fixture Git failed: ${stage}`);
+  }
+}
 
 const args = process.argv.slice(2);
 const laneArgument = args.length === 2 && args[0] === "--lane" && ["observed", "mysql"].includes(args[1]);
