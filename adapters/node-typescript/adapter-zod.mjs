@@ -2841,20 +2841,19 @@ function collectBrandedScalars(ir) {
 }
 function allocateNames(ir) {
   const names = /* @__PURE__ */ new Map();
-  const used = /* @__PURE__ */ new Map();
-  for (const definition of ir.definitions ?? []) {
+  const used = /* @__PURE__ */ new Set();
+  const definitions = [...ir.definitions ?? []].sort(
+    (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  );
+  for (const definition of definitions) {
     if (!SCHEMA_KINDS.includes(definition.kind)) continue;
     const moduleId = definition.id.split(".")[0];
     const local = definition.id.slice(moduleId.length + 1);
-    let candidate = pascal(moduleId) + pascal(local) + (KIND_SUFFIX[definition.kind] ?? "");
-    const seen = used.get(moduleId) ?? /* @__PURE__ */ new Set();
-    used.set(moduleId, seen);
+    const base = pascal(moduleId) + pascal(local) + (KIND_SUFFIX[definition.kind] ?? "");
+    let candidate = base;
     let suffix = 1;
-    while (seen.has(candidate)) {
-      suffix += 1;
-      candidate = `${candidate.replace(/\d+$/, "")}${suffix}`;
-    }
-    seen.add(candidate);
+    while (used.has(candidate)) candidate = `${base}${++suffix}`;
+    used.add(candidate);
     names.set(definition.id, {
       exportName: `${candidate}Schema`,
       typeName: candidate

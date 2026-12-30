@@ -16,9 +16,9 @@
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
     "zod": "^4.6.7",
-    "@lekalo/typescript-hono": "git+https://github.com/ichinya/lekalo-typescript-hono.git#23a6af187aa04cdece7265b60f811d1cd1bd7f6f",
-    "@lekalo/typescript-drizzle": "git+https://github.com/ichinya/lekalo-typescript-drizzle.git#9de613da191bf08fc0f6b6d7ef5a15bca57170b3",
-    "@lekalo/typescript-zod": "git+https://github.com/ichinya/lekalo-typescript-zod.git#229fc7321a7290ef39d10ed23f9955fae9e1d591"
+    "@lekalo/typescript-hono": "git+https://github.com/ichinya/lekalo-typescript-hono.git#5e85578af6cde833898d3415dfb5caae208c0fea",
+    "@lekalo/typescript-drizzle": "git+https://github.com/ichinya/lekalo-typescript-drizzle.git#16f8abd5e00a50c3ca24c14afa1802f0f16f71ab",
+    "@lekalo/typescript-zod": "git+https://github.com/ichinya/lekalo-typescript-zod.git#eb74b9690c1d3d16566c79a8437881655926eb89"
   },
   "engines": {
     "node": ">=18"

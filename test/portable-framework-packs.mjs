@@ -108,6 +108,27 @@ test('manifest-only runtime composes selected packs, without compiler dependenci
   const unrelated=files.map((f,i)=>i===1?{...f,content:f.content.replace("'zod'","'unrelated'")}:f);
   assert.deepEqual(call('check',{files:unrelated,rules:[rules[1]]}).facts[rules[1].id]['exported-schema'],{schemas:[]});
 });
+test('escaped module suffixes cannot impersonate a framework import', t => {
+  const {packs,call}=setup(t);
+  for (const [i, name] of ['hono', 'zod', 'drizzle-orm/pg-core'].entries()) {
+    const rule=packs[i].wire;
+    const source={...files[i], content:files[i].content.replace(name, name + '\\x2dfake')};
+    const result=call('check',{files:[source], rules:[rule]});
+    if (i===0) assert.deepEqual(result,{state:'partial',facts:{}});
+    else assert.deepEqual(result.facts[rule.id][rule.rules.checks[0].id], i===1 ? {schemas:[]} : {tables:[]});
+  }
+});
+
+test('comments neither supply a handler nor shift the route path', t => {
+  const {packs,call}=setup(t);
+  const rule=packs[0].wire;
+  const check=args=>call('check',{rules:[rule],files:[{path:'app.ts', content:
+    `import {Hono} from 'hono'; const app = new Hono(/* default */); app.get(${args});`}]});
+  assert.deepEqual(check("'/health' /* no handler */"), {state:'partial',facts:{}});
+  assert.deepEqual(check("/* note */ '/health', c => c.text('ok')").facts[rule.id]['health-route'],
+    {routes:[{method:'GET',path:'/health'}]});
+});
+
 test('public CLI locks and checks exact selected external packages', {skip:!process.env.LEKALO_BIN},t=>{
   const {temp,runtime,packs}=setup(t), project=join(temp,'project'), app=join(project,'app');
   mkdirSync(app,{recursive:true}); for(const f of files) writeFileSync(join(app,f.path),f.content);

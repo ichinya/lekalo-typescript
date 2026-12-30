@@ -28683,6 +28683,46 @@ function createDrizzleProvider(compilerAst) {
     }
     return null;
   }
+  function columnProperties(context, sourceFile, object, row) {
+    const { ts: ts2, checker } = context;
+    const properties = /* @__PURE__ */ new Map();
+    let budget = MAX_COLUMNS * 2;
+    const unknown2 = (property) => {
+      properties.clear();
+      context.limit("constraint-shape-unknown", row.module, lineOf(sourceFile, property), "columns-object");
+      if (!row.limitations.includes("columns-object-unknown")) row.limitations.push("columns-object-unknown");
+      row.completeness = "partial";
+    };
+    const visit = (node, depth) => {
+      for (const property of node.properties) {
+        if (--budget < 0) {
+          unknown2(property);
+          return;
+        }
+        if (property.kind === ts2.SyntaxKind.SpreadAssignment) {
+          let value = property.expression;
+          if (value.kind === ts2.SyntaxKind.Identifier) {
+            const declaration = variableDeclarationOf(checker.getSymbolAtLocation(value));
+            if (declaration?.kind === ts2.SyntaxKind.VariableDeclaration && declaration.getSourceFile() === sourceFile && declaration.parent?.kind === ts2.SyntaxKind.VariableDeclarationList && declaration.parent.flags & ts2.NodeFlags.Const && declaration.end < property.getStart(sourceFile)) {
+              value = declaration.initializer;
+            }
+          }
+          if (depth < 8 && value?.kind === ts2.SyntaxKind.ObjectLiteralExpression) visit(value, depth + 1);
+          else unknown2(property);
+          continue;
+        }
+        if (property.kind !== ts2.SyntaxKind.PropertyAssignment && property.kind !== ts2.SyntaxKind.ShorthandPropertyAssignment) {
+          unknown2(property);
+          continue;
+        }
+        const name = property.name?.text;
+        if (typeof name !== "string" || !name) unknown2(property);
+        else properties.set(name, property);
+      }
+    };
+    visit(object, 0);
+    return properties;
+  }
   function extraConfigElementsOf(ts2, node) {
     if (node === void 0 || node === null) return [];
     let container = null;
@@ -28916,16 +28956,12 @@ function createDrizzleProvider(compilerAst) {
     const columnsNode = columnsObjectOf(ts2, node.arguments?.[1]);
     if (columnsNode !== null) {
       const columnOverflow = { hit: false };
-      for (const property of columnsNode.properties) {
-        if (property.kind !== ts2.SyntaxKind.PropertyAssignment && property.kind !== ts2.SyntaxKind.ShorthandPropertyAssignment) {
-          continue;
-        }
-        const tsName = property.name?.getText();
-        if (typeof tsName !== "string" || tsName.length === 0) continue;
+      for (const [tsName, property] of columnProperties(context, sourceFile, columnsNode, row)) {
         const initializer = property.kind === ts2.SyntaxKind.PropertyAssignment ? property.initializer : property.name;
         if (initializer === void 0 || initializer.kind !== ts2.SyntaxKind.CallExpression) {
           context.limit("column-type-unknown", modulePath, lineOf(sourceFile, property), tsName);
           row.limitations.push("column-type-unknown");
+          row.completeness = "partial";
           continue;
         }
         const column = extractColumnChain(context, sourceFile, tsName, initializer, dialect);
@@ -29032,11 +29068,12 @@ function createDrizzleProvider(compilerAst) {
       context.limit("raw-sql", tableRow.module, lineOf(sourceFile, node), constraintName ?? "check");
       limitations.push("raw-sql");
     }
-    if (members.length === 0 && kind !== "check") {
+    const expectedMembers = onCall?.node.arguments?.length ?? objectColumns?.elements?.length;
+    if (kind !== "check" && (members.length === 0 || members.length !== expectedMembers)) {
       context.limit("constraint-member-unresolved", tableRow.module, lineOf(sourceFile, node), kind);
       limitations.push("constraint-member-unresolved");
     }
-    if (kind === "index" && whereCall !== void 0) {
+    if ((kind === "index" || kind === "unique-index") && whereCall !== void 0) {
       limitations.push("constraint-predicate-index");
     }
     return {
@@ -29062,7 +29099,7 @@ function createDrizzleProvider(compilerAst) {
     const column = tableRow.columns.find((candidate) => candidate.tsName === tsName);
     return {
       physicalName: column ? column.physicalName : tsName,
-      resolved: column !== null
+      resolved: column !== void 0
     };
   }
   function extractRelations(context, sourceFile, node, probe = null) {
@@ -29117,6 +29154,7 @@ function createDrizzleProvider(compilerAst) {
       const fields = [];
       const references = [];
       let relationNameExplicit = null;
+      let joinResolved = true;
       if (config !== void 0 && config.kind === ts2.SyntaxKind.ObjectLiteralExpression) {
         const fieldsNode = propertyNode(context, config, "fields");
         const referencesNode = propertyNode(context, config, "references");
@@ -29128,8 +29166,12 @@ function createDrizzleProvider(compilerAst) {
           for (const element of arrayNode.elements) {
             let accessor = element;
             if (element.kind === ts2.SyntaxKind.ArrowFunction) accessor = element.body;
-            if (accessor?.kind !== ts2.SyntaxKind.PropertyAccessExpression) continue;
+            if (accessor?.kind !== ts2.SyntaxKind.PropertyAccessExpression) {
+              joinResolved = false;
+              continue;
+            }
             const ownerRow = context.tableForNodeIdentifier(accessor.expression);
+            if (!ownerRow || ownerRow !== (sink === fields ? sourceTableRow : targetRow)) joinResolved = false;
             sink.push({
               table: ownerRow ? ownerRow.exportName : null,
               column: accessor.name.getText(),
@@ -29148,10 +29190,11 @@ function createDrizzleProvider(compilerAst) {
         cardinality = "one-to-many";
         limitations.push("cardinality-unproven");
       } else {
-        const joinUnique = relationJoinUnique(sourceTableRow, targetRow, fields, references);
+        joinResolved &&= fields.length > 0 && fields.length === references.length;
+        const joinUnique = joinResolved && hasUniqueKey(sourceTableRow, fields) && hasUniqueKey(targetRow, references);
         cardinality = joinUnique ? "one-to-one" : "one-to-many-or-one-to-one";
         if (!joinUnique) limitations.push("uniqueness-unproven");
-        if (fields.length === 0 || references.length === 0) limitations.push("relation-fields-unresolved");
+        if (!joinResolved) limitations.push("relation-fields-unresolved");
       }
       limitations.push("relation-policy-missing");
       rows.push({
@@ -29183,29 +29226,13 @@ function createDrizzleProvider(compilerAst) {
     void checker;
     return rows;
   }
-  function relationJoinUnique(sourceRow, targetRow, fields, references) {
-    if (sourceRow === null || targetRow === null) return false;
-    const uniqueColumns = /* @__PURE__ */ new Set();
-    for (const column of sourceRow.columns) {
-      if (column.unique || column.primaryKey) uniqueColumns.add(column.tsName);
-    }
-    for (const constraint of sourceRow.constraints) {
-      if ((constraint.kind === "unique-index" || constraint.kind === "unique") && constraint.members.length === 1) {
-        uniqueColumns.add(constraint.members[0]);
-      }
-    }
-    if (fields.length === 1 && uniqueColumns.has(fields[0].column)) return true;
-    const targetUnique = /* @__PURE__ */ new Set();
-    for (const column of targetRow.columns) {
-      if (column.unique || column.primaryKey) targetUnique.add(column.tsName);
-    }
-    for (const constraint of targetRow.constraints) {
-      if ((constraint.kind === "unique-index" || constraint.kind === "unique") && constraint.members.length === 1) {
-        targetUnique.add(constraint.members[0]);
-      }
-    }
-    if (references.length === 1 && targetUnique.has(references[0].column)) return true;
-    return false;
+  function hasUniqueKey(table, fields) {
+    if (!table || table.completeness !== "complete") return false;
+    const columns = fields.map((field) => table.columns.find((c) => c.tsName === field.column));
+    if (columns.some((column) => !column)) return false;
+    if (columns.some((column) => column.unique || column.primaryKey)) return true;
+    const names = new Set(columns.map((column) => column.physicalName));
+    return table.constraints.some((key) => (key.unique || key.kind === "primary-key") && key.limitations.length === 0 && key.members.length > 0 && key.membersResolved.every(Boolean) && key.members.every((name) => names.has(name)));
   }
   function extractQueryChain(context, sourceFile, { root, links }, receiverKind, txId) {
     const { ts: ts2, checker } = context;
@@ -31064,20 +31091,31 @@ function fluentChainOf(ctx, node, expression, sourceFile) {
   }
   return null;
 }
+function shortCircuits(ts2, node) {
+  return node.kind === ts2.SyntaxKind.BinaryExpression && [
+    ts2.SyntaxKind.AmpersandAmpersandToken,
+    ts2.SyntaxKind.BarBarToken,
+    ts2.SyntaxKind.QuestionQuestionToken,
+    ts2.SyntaxKind.AmpersandAmpersandEqualsToken,
+    ts2.SyntaxKind.BarBarEqualsToken,
+    ts2.SyntaxKind.QuestionQuestionEqualsToken
+  ].includes(node.operatorToken?.kind);
+}
 function reachabilityOf(ctx, node, sourceFile) {
   const { ts: ts2 } = ctx;
   let conditional = false;
+  let child = node;
   let current = node.parent;
   for (let depth = 0; current && current !== sourceFile && depth < 512; depth += 1) {
     if (DEFERRING_KINDS.includes(ts2.SyntaxKind[current.kind])) {
       if (unreachableSiblingBefore(ctx, node, sourceFile)) return "unreachable";
+      if (conditional) return "conditional";
       return functionIsProvenCalled(ctx, current, sourceFile) ? "called" : "deferred";
     }
     const kindName = ts2.SyntaxKind[current.kind];
     if (CONDITIONAL_KINDS.includes(kindName)) conditional = true;
-    if (kindName === "BinaryExpression" && (current.operatorToken?.kind === ts2.SyntaxKind.AmpersandAmpersandToken || current.operatorToken?.kind === ts2.SyntaxKind.BarBarToken || current.operatorToken?.kind === ts2.SyntaxKind.QuestionQuestionToken)) {
-      conditional = true;
-    }
+    if (shortCircuits(ts2, current) && current.right === child) conditional = true;
+    child = current;
     current = current.parent;
   }
   if (unreachableSiblingBefore(ctx, node, sourceFile)) return "unreachable";
@@ -31142,6 +31180,10 @@ function topLevelStraightLineCallsOf(ctx, sourceFile) {
   const visit = (node) => {
     const kindName = ts2.SyntaxKind[node.kind];
     if (DEFERRING_KINDS.includes(kindName) || CONDITIONAL_KINDS.includes(kindName)) return;
+    if (shortCircuits(ts2, node)) {
+      visit(node.left);
+      return;
+    }
     if (node.kind === ts2.SyntaxKind.CallExpression && node.expression?.kind === ts2.SyntaxKind.Identifier) {
       record(node.expression.text, node.getStart(sourceFile));
       for (const argument of node.arguments ?? []) visit(argument);
@@ -31149,7 +31191,10 @@ function topLevelStraightLineCallsOf(ctx, sourceFile) {
     }
     ts2.forEachChild(node, visit);
   };
-  for (const statement of sourceFile.statements ?? []) visit(statement);
+  for (const statement of sourceFile.statements ?? []) {
+    if (statement.kind === ts2.SyntaxKind.ThrowStatement || statement.kind === ts2.SyntaxKind.ReturnStatement) break;
+    visit(statement);
+  }
   cached.set(sourceFile, callsByName);
   return callsByName;
 }
@@ -37765,20 +37810,19 @@ function collectBrandedScalars(ir) {
 }
 function allocateNames(ir) {
   const names = /* @__PURE__ */ new Map();
-  const used = /* @__PURE__ */ new Map();
-  for (const definition of ir.definitions ?? []) {
+  const used = /* @__PURE__ */ new Set();
+  const definitions = [...ir.definitions ?? []].sort(
+    (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  );
+  for (const definition of definitions) {
     if (!SCHEMA_KINDS.includes(definition.kind)) continue;
     const moduleId = definition.id.split(".")[0];
     const local = definition.id.slice(moduleId.length + 1);
-    let candidate = pascal(moduleId) + pascal(local) + (KIND_SUFFIX[definition.kind] ?? "");
-    const seen = used.get(moduleId) ?? /* @__PURE__ */ new Set();
-    used.set(moduleId, seen);
+    const base = pascal(moduleId) + pascal(local) + (KIND_SUFFIX[definition.kind] ?? "");
+    let candidate = base;
     let suffix = 1;
-    while (seen.has(candidate)) {
-      suffix += 1;
-      candidate = `${candidate.replace(/\d+$/, "")}${suffix}`;
-    }
-    seen.add(candidate);
+    while (used.has(candidate)) candidate = `${base}${++suffix}`;
+    used.add(candidate);
     names.set(definition.id, {
       exportName: `${candidate}Schema`,
       typeName: candidate
@@ -38827,20 +38871,19 @@ function collectBrandedScalars2(ir) {
 }
 function allocateNames2(ir) {
   const names = /* @__PURE__ */ new Map();
-  const used = /* @__PURE__ */ new Map();
-  for (const definition of ir.definitions ?? []) {
+  const used = /* @__PURE__ */ new Set();
+  const definitions = [...ir.definitions ?? []].sort(
+    (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  );
+  for (const definition of definitions) {
     if (!SCHEMA_KINDS2.includes(definition.kind)) continue;
     const moduleId = definition.id.split(".")[0];
     const local = definition.id.slice(moduleId.length + 1);
-    let candidate = pascal2(moduleId) + pascal2(local) + (KIND_SUFFIX2[definition.kind] ?? "");
-    const seen = used.get(moduleId) ?? /* @__PURE__ */ new Set();
-    used.set(moduleId, seen);
+    const base = pascal2(moduleId) + pascal2(local) + (KIND_SUFFIX2[definition.kind] ?? "");
+    let candidate = base;
     let suffix = 1;
-    while (seen.has(candidate)) {
-      suffix += 1;
-      candidate = `${candidate.replace(/\d+$/, "")}${suffix}`;
-    }
-    seen.add(candidate);
+    while (used.has(candidate)) candidate = `${base}${++suffix}`;
+    used.add(candidate);
     names.set(definition.id, {
       exportName: `${candidate}Schema`,
       typeName: candidate

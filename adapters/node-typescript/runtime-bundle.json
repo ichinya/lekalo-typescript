@@ -8,8 +8,8 @@
   ],
   "entry": {
     "path": "adapter.mjs",
-    "digest": "sha256:23d90631fae8c077d6408e51c30a6f97e0d51345ed3c8688c47e8b91df2c3e03",
-    "bytes": 6233351
+    "digest": "sha256:d8242ca7ae519ae22cbe893ae91eefa060aca3deb7fdd40780acb995a7b81da9",
+    "bytes": 6235415
   },
   "compilers": [
     {

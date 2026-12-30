@@ -53,6 +53,24 @@ test('managed planner returns both reviewed handlers and both tests', () => {
   }
 });
 
+test('managed integer fields use number and require safe samples on both sides', () => {
+  const request = plannerRequest();
+  const requirement = {
+    id: 'planner.counter', name: 'counter',
+    fields: [{from: 'count', to: 'total', type: 'integer'}],
+    sample: {input: [['count', '42']], output: [['total', '42']]},
+  };
+  request.requirements = [requirement];
+  const [artifact] = invoke('managed.render', request).artifacts;
+  assert.match(artifact.implementation, /count: number;/);
+  assert.match(artifact.implementation, /total: number;/);
+  requirement.sample.output[0][1] = '9007199254740993';
+  assert.throws(() => invoke('managed.render', request), {status: 2});
+  requirement.sample.output[0][1] = '42';
+  requirement.sample.input[0][1] = '1.5';
+  assert.throws(() => invoke('managed.render', request), {status: 2});
+});
+
 test('generated handler and test execute hooks from local and nested directories', t => {
   const root = mkdtempSync(join(tmpdir(), 'lekalo-managed-bindings-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));

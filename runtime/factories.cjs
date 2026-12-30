@@ -5,8 +5,9 @@ module.exports = function factories(binding, groups) {
     const imports = new Map();
     for (const statement of tree.rootNode.namedChildren) {
       if (statement.type === 'import_statement') {
-        const source = statement.childForFieldName('source')?.firstNamedChild?.text;
-        if (source !== binding.module || statement.children.some(n => n.type === 'type')) continue;
+        const source = statement.childForFieldName('source');
+        if (source?.namedChildCount !== 1 || source.firstNamedChild.type !== 'string_fragment'
+            || source.firstNamedChild.text !== binding.module || statement.children.some(n => n.type === 'type')) continue;
         for (const spec of statement.descendantsOfType('import_specifier')) {
           if (spec.children.some(n => n.type === 'type')) continue;
           const name = spec.childForFieldName('name')?.text;
