@@ -63,6 +63,21 @@ jobs:
           # platform extensions; every dependency-free suite is unaffected.
           extensions: mbstring, openssl, pdo_sqlite, sqlite3, tokenizer, xml, dom, xmlwriter, ctype, fileinfo, iconv, session
         id: php
+      # init --adopt asks every discovery service for its descriptor. The host
+      # copies PHP into its sandbox, away from Homebrew's loader-relative libraries.
+      - name: Provide a relocatable PHP CLI for the isolated service process
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          php_dir=$(mktemp -d "$RUNNER_TEMP/lekalo-php-cli.XXXXXXXX")
+          cd "$php_dir"
+          archive=php-8.3.37-cli-macos-aarch64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" "https://dl.static-php.dev/v3/php-bin/common/$archive"
+          echo "13eae06507c809ad072f2097779d98197d82bac49afd363782c3597e69af2b64  $archive" | shasum -a 256 --check
+          tar -xzf "$archive" php
+          ./php -n --version
+          echo "$php_dir" >> "$GITHUB_PATH"
       - name: Provision exact Ajv 8.20.0 outside the checkout (issues #32, #48)
         run: |
           set -euo pipefail
