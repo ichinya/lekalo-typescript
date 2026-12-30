@@ -12,7 +12,9 @@ const envPaths = ['LEKALO_HONO_PACK', 'LEKALO_ZOD_PACK', 'LEKALO_DRIZZLE_PACK'];
 for (const name of [...envPaths, 'LEKALO_PARSER_SDK']) assert.ok(process.env[name], `${name} required`);
 const manifests = envPaths.map(name => resolve(process.env[name]));
 const expectedPins = ['36576dbde5bad8fc5f4e05d41eb8b8520754f20c','229fc7321a7290ef39d10ed23f9955fae9e1d591','9e10e2948dfc5ab1a6575cea8fe58f0cb2e44c88'];
-for (const [source,pin] of [...manifests.map((p,i)=>[p,expectedPins[i]]),[process.env.LEKALO_PARSER_SDK,'e0f1b870f9e41044f1e66bc6e080aa08d176b168']]) {
+const parserPin = '1fd977e83e5aea28135ac6ad428cbb4aea491652';
+assert.equal(parse(join(root,'lekalo.package.json')).libraries.parser, 'gh/ichinya/lekalo-adapter-sdk#' + parserPin);
+for (const [source,pin] of [...manifests.map((p,i)=>[p,expectedPins[i]]),[process.env.LEKALO_PARSER_SDK,parserPin]]) {
   const r = spawnSync('git',['-C',source,'rev-parse','HEAD'],{encoding:'utf8'});
   assert.equal(r.status,0,r.stderr); assert.equal(r.stdout.trim(),pin,source);
   const diff = spawnSync('git',['-C',source,'status','--porcelain'],{encoding:'utf8'});
@@ -47,13 +49,25 @@ function setup(t) {
     return {path:destination, manifest, wire:{id:manifest.id,version:manifest.version,rules:parse(join(destination,manifest.rules))}};
   });
   assert.deepEqual(readdirSync(runtime).sort(),['lekalo.package.json','parser','runtime']);
+  function request(operation,input) {
+    return spawnSync(process.execPath,[join(runtime,'runtime/entry.cjs')],{cwd:temp,input:JSON.stringify({protocol:'lekalo/runtime/v1',request_id:'fixture',operation,input}),encoding:'utf8'});
+  }
   function call(operation,input) {
-    const r=spawnSync(process.execPath,[join(runtime,'runtime/entry.cjs')],{cwd:temp,input:JSON.stringify({protocol:'lekalo/runtime/v1',request_id:'fixture',operation,input}),encoding:'utf8'});
+    const r=request(operation,input);
     assert.equal(r.status,0,r.stderr); const v=JSON.parse(r.stdout);
     assert.equal(v.request_id,'fixture'); return v.result;
   }
-  return {temp,runtime,packs,call};
+  return {temp,runtime,packs,call,request};
 }
+test('target.version accepts only the version field', t => {
+  const {call,request}=setup(t);
+  assert.deepEqual(call('target.version',{version:'5.9'}),{version:'5.9',supported:true});
+  assert.deepEqual(call('target.version',{version:'8.0'}),{version:'8.0',supported:false});
+  const invalid=request('target.version',{version:'5.9',extra:true});
+  assert.ifError(invalid.error);
+  assert.equal(invalid.status,2);
+  assert.equal(invalid.stdout,'');
+});
 test('manifest-only runtime composes selected packs, without compiler dependencies',t=>{
   const {packs,call}=setup(t), rules=packs.map(p=>p.wire);
   const described=call('describe',{});

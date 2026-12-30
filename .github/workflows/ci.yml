@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ichinya/lekalo-adapter-sdk
-          ref: e0f1b870f9e41044f1e66bc6e080aa08d176b168
+          ref: 1fd977e83e5aea28135ac6ad428cbb4aea491652
           path: .ci/portable/parser
           persist-credentials: false
       - uses: actions/checkout@v7
