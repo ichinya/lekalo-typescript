@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: ichinya/lekalo-adapter-sdk/.github/actions/stage-host-tests@a8696de4a97ceadc71fc91133f07f40ca831cc86
         with:
-          host: 9857dfaa1b2e5b702c871225dca695deadb99ee0
+          host: e6dd64d65f313f459ac46ff6d3a5d7c244ed5e24
           node: 'true'
       - name: Provision pinned external integration packages
         run: |
