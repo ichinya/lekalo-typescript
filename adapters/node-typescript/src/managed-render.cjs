@@ -16,16 +16,27 @@ function camel(name) {
 
 function typeName(type) {
   for (const [prefix, tail] of [['optional<', ' | null'], ['list<', '[]']]) {
-    if (type.startsWith(prefix) && type.endsWith('>')) return typeName(type.slice(prefix.length, -1)) + tail;
+    if (type.startsWith(prefix) && type.endsWith('>')) {
+      const inner = typeName(type.slice(prefix.length, -1));
+      return tail === '[]' && inner.endsWith(' | null') ? '(' + inner + ')[]' : inner + tail;
+    }
   }
   if (['string','date','datetime','uuid','uri'].includes(type)) return 'string';
+  if (type === 'integer') return 'number';
   if (['number','boolean'].includes(type)) return type;
   throw Error('unsupported-model-type');
 }
 
-function literal(fields) {
+function literal(pairs, fields, key) {
   // Values are canonical JSON scalar spellings emitted by the host.
-  return '{ ' + fields.map(([field, value]) => field + ': ' + value).join(', ') + ' }';
+  const types = new Map(fields.map(field => [field[key], field.type]));
+  return '{ ' + pairs.map(([name, value]) => {
+    const type = types.get(name);
+    if (type === 'integer' || (type === 'optional<integer>' && value !== 'null')) {
+      if (!Number.isSafeInteger(JSON.parse(value))) throw Error('unsafe-integer-sample');
+    }
+    return name + ': ' + value;
+  }).join(', ') + ' }';
 }
 
 function render(request, requirement) {
@@ -57,8 +68,8 @@ function render(request, requirement) {
     '// Expected values are the pinned scenario sample of this recipe.\n\n' +
     'import assert from "node:assert/strict";\nimport { ' + functionName + ' } from "../src/' +
     name.replaceAll('_','-') + '.ts";\n' + imports(layout.test.directory) +
-    '\nassert.deepStrictEqual(\n  ' + functionName + '(' + literal(sample.input) + '),\n  ' +
-    literal(sample.output) + ',\n);\n' + hooks.map(h =>
+    '\nassert.deepStrictEqual(\n  ' + functionName + '(' + literal(sample.input, fields, 'from') + '),\n  ' +
+    literal(sample.output, fields, 'to') + ',\n);\n' + hooks.map(h =>
       'assert.strictEqual(typeof ' + h.symbol + ', "function");\nassert.ok(' + h.symbol + '({}) !== undefined);\n').join('');
   return {id, nativeSymbol: functionName, implementation, test};
 }

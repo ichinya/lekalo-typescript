@@ -211,6 +211,8 @@ A local package uses `path:/absolute/path/to/lekalo-typescript`. To select the s
 
 Run `lekalo runtime lock --project .` before planning. The service renders the implementation and behavioral test from the reviewed Model projections. It returns the exported function name in `nativeSymbol` for ownership verification. The host verifies the plan, writes artifacts on apply, and retains the rollback data.
 
+The managed renderer maps Model `integer` fields to TypeScript `number`. Integer input and output examples must be safe JavaScript integers (from `-9007199254740991` through `9007199254740991`). The generated interface alone cannot enforce that range at runtime.
+
 The managed service inspects pinned JS, JSX, TS and TSX source using its bundled Babel parser. Both inspections consume the staged `lekalo-source` file after checking its SHA-256 pin. `managed.inspectBinding` checks a named export against its local function declaration or callable initializer. Re-exporting a symbol from another file requires evidence outside those pinned bytes and is refused. `managed.inspectAdapter` reads lifecycle operations and protocol negotiation from the adapter entry. `managed.nativeSymbol` maps a semantic name such as `planner.complete_task` to `completeTask`. All three operations work with the standalone renderer file.
 
 To rebuild the renderer from `adapters/node-typescript/src/managed-render.cjs`, install the locked build dependencies with `npm ci --prefix adapters/node-typescript --ignore-scripts` and run `node adapters/node-typescript/build-managed.mjs`. Add `--check` to verify the committed artifact.

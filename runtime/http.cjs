@@ -40,7 +40,8 @@ module.exports = function httpFacts(pack, check, groups, packs) {
       if (node.type === 'comment') continue;
       if (node.type === 'import_statement') {
         const source = node.childForFieldName('source');
-        if (source?.namedChildren[0]?.text === binding.module && !node.children.some(n => n.type === 'type')) {
+        if (source?.namedChildCount === 1 && source.firstNamedChild.type === 'string_fragment'
+            && source.firstNamedChild.text === binding.module && !node.children.some(n => n.type === 'type')) {
           for (const item of node.descendantsOfType('import_specifier')) {
             if (!item.children.some(n => n.type === 'type') && item.childForFieldName('name')?.text === binding.export) {
               constructors.add((item.childForFieldName('alias') ?? item.childForFieldName('name')).text);
@@ -60,7 +61,7 @@ module.exports = function httpFacts(pack, check, groups, packs) {
           const value = variable.childForFieldName('value'), name = variable.childForFieldName('name');
           if (name?.type !== 'identifier' || value?.type !== 'new_expression'
               || !constructors.has(value.childForFieldName('constructor')?.text)
-              || value.childForFieldName('arguments')?.namedChildCount !== 0) throw Error('unknown-constructor');
+              || value.childForFieldName('arguments')?.namedChildren.filter(n => n.type !== 'comment').length !== 0) throw Error('unknown-constructor');
           routers.add(name.text);
         }
         continue;
@@ -70,7 +71,7 @@ module.exports = function httpFacts(pack, check, groups, packs) {
       if (!member || member.type !== 'member_expression' || !routers.has(member.childForFieldName('object')?.text)) throw Error('unknown-statement');
       const property = member.childForFieldName('property')?.text;
       const method = own(binding.methods, property) ? binding.methods[property] : undefined;
-      const args = call.childForFieldName('arguments')?.namedChildren;
+      const args = call.childForFieldName('arguments')?.namedChildren.filter(n => n.type !== 'comment');
       const literal = args?.[0];
       if (typeof method !== 'string' || !args || args.length < 2 || literal?.type !== 'string'
           || literal.namedChildCount !== 1 || literal.firstNamedChild.type !== 'string_fragment') throw Error('unknown-route');
